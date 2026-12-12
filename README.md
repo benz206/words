@@ -1,0 +1,63 @@
+# WordBuzz
+
+[Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to seven friends to find words on a shared board. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
+
+![A green path spells STAINED and previews 1,800 points during a multiplayer round](screenshots/playing.png)
+
+## How to play
+
+Drag through neighboring letters, including diagonals. Use a tile once per word and backtrack one tile to undo a letter. A green line previews a new word and its point value. Lift to submit, or keep going for a longer word. A red flash explains why a submission didn’t count.
+
+| Letters | 3 | 4 | 5 | 6 | Each extra letter |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Points | 100 | 400 | 800 | 1,400 | +400 |
+
+After the round, select any word in **All words** to see its path. Previews, scoring, and solutions use [ENABLE](public/enable1.txt) and [additional short words](public/yawl-short.txt) from [YAWL](https://github.com/BartMassey/wordlists/blob/main/README-yawl-official.md).
+
+## Play with friends
+
+1. Choose **Create room**, enter a name, and share the link or four-letter code. Guests can play without signing in.
+2. The leader chooses a 3×3, 4×4, or 5×5 board and a timer of 60, 90, 120, or 180 seconds. Use **Pass crown** to change leaders.
+3. Tap **Ready** to show the leader you’re set. The leader can start at any time once a second player has joined. Changing settings or starting a round clears the ready checks.
+4. Each player tied for the highest positive score earns a trophy if at least two players finish. Wins carry across rematches until you leave the room or lose your seat.
+5. Choose **Next round** to play again or **Lobby** to invite more players. The link stays the same. Anyone trying to join during play can wait for the next opening between rounds.
+
+| Room settings and ready checks | Round results | Lifetime stats |
+| --- | --- | --- |
+| ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Google profile with points, words, rounds and wins](screenshots/profile.png) |
+
+## Run locally
+
+Install Bun and Node.js 20.9 or newer, then run the following from the project root.
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open [localhost:3000](http://localhost:3000). To test multiplayer, open an invite in a separate browser window with a fresh session. With no environment variables, the development server keeps rooms in memory and loses them on restart.
+
+## Configure services
+
+Use an ignored `.env` file locally and the hosting provider’s environment settings in production. Use a separate Redis database for development.
+
+| Variable | Purpose |
+| --- | --- |
+| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST endpoint |
+| `UPSTASH_REDIS_REST_TOKEN` | Server-side read/write token for the same database |
+| `GOOGLE_CLIENT_ID` | Optional web client ID for Google sign-in and persistent profile totals |
+
+Set both Redis variables together. Production requires Redis for games. To enable Google sign-in, configure Redis and register each app origin, including `http://localhost:3000` for local testing, as an authorized JavaScript origin. The app verifies Google ID tokens on the server and needs no OAuth client secret.
+
+The Next.js game route validates each path and the round clock. Redis stores rooms for two hours after the last update. A version check keeps concurrent submissions from overwriting each other.
+
+Choose **Sign in** at the top right before playing. Open **Profile** to see lifetime points, words found, rounds finished, and multiplayer wins across devices. Guest games stay separate. Existing profiles keep their points and words. Rounds and wins start counting when the new counters are deployed.
+
+## Verify changes
+
+```sh
+bun run typecheck
+bun run lint
+bun test
+bun run build
+```
