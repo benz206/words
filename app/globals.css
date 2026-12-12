@@ -88,6 +88,10 @@ button { cursor: pointer; touch-action: manipulation }
 button:disabled { opacity: .6; cursor: default }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
 button { transition: transform .12s, box-shadow .12s }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: transform .12s, box-shadow .12s, scale 65ms ease-out }
+  button:active:enabled { scale: 1.035 }
+}
 main > header { padding: 0 3.8vw }
 .stage { display: grid; place-items: center; min-height: 0 }
 .utility, .icon-btn, .btn {

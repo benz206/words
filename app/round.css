@@ -104,10 +104,12 @@
 
 .round-view .tile {
   font-family: Nunito, sans-serif;
-  font-weight: 650;
+  font-weight: 780;
 }
 
-.round-view:not(.round-results) .tile.selected { margin: 3.5% }
+.round-view:not(.round-results) .board:not([data-feedback=accepted]) .tile.selected {
+  margin: 3%;
+}
 
 .round-view:not(.round-results) .round-trace {
   height: 34px;
@@ -128,8 +130,6 @@
   --selected: var(--tile);
   border-color: #4caf58;
 }
-
-.round-view:not(.round-results) .board[data-feedback=accepted] .tile { margin: 5% }
 
 .round-trace .spelling {
   background: var(--paper);
@@ -246,7 +246,15 @@
   to { opacity: 0 }
 }
 
+@keyframes draw-segment {
+  from { stroke-dashoffset: 1 }
+  to { stroke-dashoffset: 0 }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .round-view:not(.round-results) .tile { transition: margin 65ms ease-out }
+  .tiles g polyline { animation: draw-segment 55ms ease-out }
+  .tiles g polyline:last-child { stroke-dasharray: 1 2 }
   .countdown strong { animation: count-in 200ms ease-out }
   [data-intro=true] > .board .tile { animation: flip-open 205ms ease-out backwards }
   [data-intro=true] > .board .tile:nth-child(4n+2) { animation-delay: 16ms }
