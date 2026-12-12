@@ -1,0 +1,17 @@
+{
+  "name": "wordbuzz-rooms",
+  "main": "index.ts",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "APP_ORIGIN": "https://playwordbuzz.vercel.app" },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
+  "ratelimits": [
+    { "name": "CONNECTIONS", "namespace_id": "861007", "simple": { "limit": 60, "period": 60 } },
+    { "name": "CREATES", "namespace_id": "861008", "simple": { "limit": 15, "period": 60 } }
+  ]
+}

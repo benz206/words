@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "lib": ["esnext"], "types": ["node"], "incremental": false },
+  "include": ["*.ts", ".wrangler/runtime.d.ts"]
+}

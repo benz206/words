@@ -23,9 +23,9 @@ const defaultSettings = { size: 4, duration: 90, settingsRevision: 0 };
 let dictionary: Set<string> | undefined;
 let solverPrefixes: Set<string> | undefined;
 
-function loadDictionary() {
+export function loadDictionary(text?: string) {
   if (dictionary) return dictionary;
-  const source = wordFiles.map(file => readFileSync(join(process.cwd(), "public", file), "utf8")).join("\n");
+  const source = text ?? wordFiles.map(file => readFileSync(join(process.cwd(), "public", file), "utf8")).join("\n");
   dictionary = new Set(source.toUpperCase().split(/\s+/).filter(word => word.length >= 3 && word.length <= 25));
   return dictionary;
 }
@@ -128,7 +128,7 @@ function isCountingDown(room: Room, now: number) {
   return room.round?.phase === "playing" && now < room.round.endsAt - room.duration * 1000;
 }
 
-function view(room: Room, player: Player, now: number, hasResults = false): GameView {
+export function view(room: Room, player: Player, now: number, hasResults = false): GameView {
   const round = room.round;
   return {
     code: room.code,
@@ -152,7 +152,7 @@ function view(room: Room, player: Player, now: number, hasResults = false): Game
   };
 }
 
-function playerName(name: unknown): string {
+export function playerName(name: unknown): string {
   if (typeof name !== "string" || !name.trim() || name.trim().length > 24) {
     throw new GameError(400, "Use a name between 1 and 24 characters.");
   }
@@ -179,7 +179,7 @@ function removePlayer(room: Room, player: Player) {
   }
 }
 
-function expirePlayers(room: Room, now: number, activeToken?: unknown) {
+export function expirePlayers(room: Room, now: number, activeToken?: unknown) {
   if (room.mode === "solo") return;
   const cutoff = now - 45_000;
   for (const player of room.players) {
@@ -217,11 +217,11 @@ function submit(round: Round | null, player: Player, path: unknown) {
   return points;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function apply(room: Room, request: Record<string, unknown>, now: number, userId?: string): {
+export function apply(room: Room, request: Record<string, unknown>, now: number, userId?: string): {
   reply: Reply;
   changed: boolean;
   credits: Credit[];
@@ -320,6 +320,19 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
   return { reply: { game: view(room, player, now, hasResults) }, changed: true, credits };
 }
 
+export function roomCode() {
+  return Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join("");
+}
+
+export function createRoom(code: string, solo: boolean, name: string, now: number, userId?: string) {
+  const room: Room = {
+    code, version: randomUUID(), revision: 1, mode: solo ? "solo" : "multi",
+    hostId: "", players: [], number: 0, round: null, ...defaultSettings,
+  };
+  if (solo) startRound(room, now);
+  return { room, reply: joinRoom(room, name, now, userId) };
+}
+
 export class GameStore {
   private readonly rooms: Rooms;
 
@@ -333,13 +346,7 @@ export class GameStore {
     if (action === "solo" || action === "create") {
       const name = playerName(request.name);
       for (;;) {
-        const code = Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join("");
-        const room: Room = {
-          code, version: randomUUID(), revision: 1, mode: action === "solo" ? "solo" : "multi",
-          hostId: "", players: [], number: 0, round: null, ...defaultSettings,
-        };
-        if (action === "solo") startRound(room, now);
-        const reply = joinRoom(room, name, now, userId);
+        const { room, reply } = createRoom(roomCode(), action === "solo", name, now, userId);
         if (await this.rooms.create(room, now)) return reply;
       }
     }
