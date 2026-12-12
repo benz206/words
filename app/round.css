@@ -102,6 +102,13 @@
   --tile: color-mix(in srgb, var(--base) 52%, white);
 }
 
+.round-view .tile {
+  font-family: Nunito, sans-serif;
+  font-weight: 650;
+}
+
+.round-view:not(.round-results) .tile.selected { margin: 2.5% }
+
 .round-view:not(.round-results) .round-trace {
   height: 34px;
   min-height: 0;

@@ -141,6 +141,7 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
       setPending(entries => [...entries, { word, path: completed }])
       result = await submit(completed)
       setPending(entries => entries.filter(entry => entry.path !== completed))
+      if (result?.feedback === "accepted") navigator.vibrate?.(15)
     }
     if (current.current !== completed) return
     if (!result) return reset()
