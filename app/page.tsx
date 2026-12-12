@@ -5,6 +5,7 @@ import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
 import { Crown, Icon, Wins } from "./art"
 import { boardSizes, roundDurations, wordFiles, type GameView, type Session } from "./game"
+import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { ReadyButton, Round } from "./round"
 import { AccountButton } from "./profile"
 
@@ -12,7 +13,7 @@ const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Room paused"
 type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
 type Settings = Pick<GameView, "size" | "duration">
-type Reply = { game: GameView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
+type Transport = "http" | "restoring" | "live" | "reconnecting"
 
 function savedRoom(): Session | null {
   const room = sessionStorage.getItem("room")
@@ -167,13 +168,16 @@ export default function Home() {
   const [code, setCode] = useState("")
   const [game, setGame] = useState<GameView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
-  const [restoring, setRestoring] = useState(false)
+  const [transport, setTransport] = useState<Transport>("http")
+  const restoring = transport === "restoring"
   const [paused, setPaused] = useState(false)
   const [joinAt, setJoinAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const timer = useRef<number>(0)
   const session = useRef<Session | null>(null)
+  const socket = useRef<RoomSocket | null>(null)
+  const generation = useRef(0)
   const [dictionary, setDictionary] = useState<ReadonlySet<string>>()
 
   const active = game?.phase === "countdown" || game?.phase === "playing"
@@ -184,11 +188,21 @@ export default function Home() {
     setPanel(next)
   }
 
+  function disconnect() {
+    generation.current++
+    const previous = socket.current
+    socket.current = null
+    previous?.close()
+  }
+
   function home() {
+    disconnect()
     session.current = null
     sessionStorage.removeItem("room")
     setRoomUrl()
-    setRestoring(false)
+    setTransport("http")
+    setBusy(false)
+    setJoinAt(null)
     setPaused(false)
     setGame(null)
     setLobbyRound(null)
@@ -201,24 +215,84 @@ export default function Home() {
     timer.current = window.setTimeout(() => setError(""), 2600)
   }
 
+  function updateGame(next: GameView) {
+    if (next.phase === "countdown" || next.phase === "playing") setPaused(false)
+    setGame(previous => {
+      if (previous && previous.revision > next.revision) return previous
+      if (previous && previous.revision === next.revision && previous.serverNow > next.serverNow) return previous
+      if (previous?.phase === "results" && next.phase === "results" && previous.round === next.round && !next.solutions.length) {
+        return { ...next, solutions: previous.solutions }
+      }
+      return next
+    })
+  }
+
+  async function request(command: { action: Action }, current: Session | null, version: number) {
+    const previous = socket.current
+    if (current && command.action !== "poll") {
+      if (previous) return previous.send(command)
+      if (transport === "reconnecting") throw new Error("Reconnecting")
+    }
+    const response = await fetch("/api/game", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...current, ...command }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    const data: GameReply | SocketTicket = await response.json()
+    if (generation.current !== version || session.current !== current || previous !== socket.current) return
+    if (!("socket" in data)) {
+      if ("game" in data) {
+        socket.current = null
+        previous?.close()
+        setTransport("http")
+      }
+      return { status: response.status, data }
+    }
+    let connected = false
+    const connection = new RoomSocket(data, next => {
+      if (socket.current === connection) updateGame(next)
+    }, event => {
+      if (socket.current !== connection) return
+      if (event.code === 4001) {
+        home()
+        warn(event.reason || "Your game session has ended.")
+      } else if (connected && session.current) {
+        setTransport("reconnecting")
+      }
+    })
+    socket.current = connection
+    previous?.close()
+    const frame = await connection.initial
+    if (socket.current !== connection) return
+    if ("game" in frame.data) {
+      connected = true
+      setTransport("live")
+    } else {
+      socket.current = null
+      connection.close()
+    }
+    return frame
+  }
+
   async function act(action: Action, fields?: { path: number[] } | { playerId: string } | { ready: boolean } | Settings): Promise<Verdict | void> {
     const current = session.current
+    const version = generation.current
     const entering = action === "solo" || action === "create" || action === "join"
     const playerName = action === "solo" ? "You" : name
     const body = entering
       ? { action, name: playerName, code }
-      : { ...current, action, round: game?.round, settingsRevision: game?.settingsRevision, ...fields, hasResults: game?.phase === "results" }
+      : { action, round: game?.round, settingsRevision: game?.settingsRevision, ...fields, hasResults: game?.phase === "results" }
     const blocking = action !== "poll" && action !== "submit"
     if (entering || action === "start" || action === "rematch") audio.unlock()
     if (blocking) setBusy(true)
     try {
-      const response = await fetch("/api/game", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-      const data: Reply = await response.json()
-      if (session.current !== current) return
+      let response = await request(body, current, version)
+      if (response?.status === 409 && (action === "create" || action === "solo")) {
+        response = await request(body, current, version)
+      }
+      if (!response || session.current !== current || generation.current !== version) return
+      const { data } = response
       if ("error" in data) {
         if (action === "join" && data.retryAfterMs) {
           setRoomUrl(code)
@@ -241,9 +315,7 @@ export default function Home() {
         return
       }
       if ("ok" in data) return home()
-      if (data.game.phase === "countdown" || data.game.phase === "playing") setPaused(false)
       if (data.session || restoring) setRoomUrl(data.game.mode === "multi" ? data.game.code : undefined)
-      setRestoring(false)
       if (data.session) {
         session.current = data.session
         sessionStorage.setItem("room", JSON.stringify(data.session))
@@ -253,23 +325,28 @@ export default function Home() {
         }
         open(null)
       }
-      setGame(previous => {
-        if (previous && previous.revision > data.game.revision) return previous
-        if (previous && previous.revision === data.game.revision && previous.serverNow > data.game.serverNow) return previous
-        if (previous?.phase === "results" && previous.round === data.game.round) {
-          return { ...data.game, solutions: previous.solutions }
-        }
-        return data.game
-      })
+      updateGame(data.game)
       if (action === "submit") return { feedback: "accepted" }
     } catch {
-      warn("Couldn’t reach the game. Check your connection.")
+      if (session.current === current && generation.current === version) warn("Couldn’t reach the game. Check your connection.")
     } finally {
-      if (blocking) setBusy(false)
+      if (blocking && generation.current === version) setBusy(false)
     }
   }
 
   const poll = useEffectEvent(() => act("poll"))
+  const signedOut = useEffectEvent(() => {
+    if (!session.current || !socket.current) return
+    disconnect()
+    setTransport("reconnecting")
+  })
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === "signout") signedOut()
+    }
+    window.addEventListener("storage", sync)
+    return () => window.removeEventListener("storage", sync)
+  }, [])
   const retryJoin = useEffectEvent(() => {
     setJoinAt(null)
     void act("join")
@@ -318,10 +395,14 @@ export default function Home() {
       }
       if (saved) {
         session.current = saved
-        setRestoring(true)
+        setTransport("restoring")
       }
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      disconnect()
+      window.clearTimeout(timer.current)
+    }
   }, [])
 
   const multi = game?.mode === "multi"
@@ -332,11 +413,14 @@ export default function Home() {
   const seats = game?.roster.length
   const pausedRoom = paused && waiting
   useEffect(() => {
-    if (!waiting || pausedRoom) return
+    if (!waiting || pausedRoom || transport === "reconnecting") return
     let idle: number
     function reset() {
       window.clearTimeout(idle)
-      idle = window.setTimeout(() => setPaused(true), 120_000)
+      idle = window.setTimeout(() => {
+        if (transport === "live") disconnect()
+        setPaused(true)
+      }, 120_000)
     }
     reset()
     window.addEventListener("pointerdown", reset)
@@ -346,10 +430,39 @@ export default function Home() {
       window.removeEventListener("pointerdown", reset)
       window.removeEventListener("keydown", reset)
     }
-  }, [waiting, pausedRoom, seats])
+  }, [transport, waiting, pausedRoom, seats])
 
   useEffect(() => {
-    if (pausedRoom || (!restoring && !multi && remaining === null)) return
+    if (transport !== "reconnecting" && transport !== "restoring") return
+    let stopped = false
+    let running = false
+    let delay = 500
+    let timeout = window.setTimeout(reconnect, 0)
+    async function reconnect() {
+      if (stopped || running) return
+      window.clearTimeout(timeout)
+      running = true
+      await poll()
+      running = false
+      if (stopped) return
+      timeout = window.setTimeout(reconnect, delay)
+      delay = Math.min(8000, delay * 2)
+    }
+    function visible() {
+      if (!document.hidden) void reconnect()
+    }
+    document.addEventListener("visibilitychange", visible)
+    window.addEventListener("online", reconnect)
+    return () => {
+      stopped = true
+      window.clearTimeout(timeout)
+      document.removeEventListener("visibilitychange", visible)
+      window.removeEventListener("online", reconnect)
+    }
+  }, [transport])
+
+  useEffect(() => {
+    if (transport !== "http" || pausedRoom || (!multi && remaining === null)) return
     let stopped = false
     let running = false
     let timeout: number
@@ -362,7 +475,7 @@ export default function Home() {
     function schedule() {
       const untilEnd = Math.max(0, deadline - Date.now())
       const delay = multi ? Math.min(interval(), untilEnd) : untilEnd
-      timeout = window.setTimeout(refresh, restoring ? 0 : delay)
+      timeout = window.setTimeout(refresh, delay)
     }
     async function refresh() {
       if (running) return
@@ -384,7 +497,7 @@ export default function Home() {
       clearTimeout(timeout)
       document.removeEventListener("visibilitychange", visibility)
     }
-  }, [remaining, multi, seats, waiting, pausedRoom, restoring])
+  }, [transport, remaining, multi, seats, waiting, pausedRoom])
 
   function close() {
     if (panel === "Join room") {
@@ -394,15 +507,15 @@ export default function Home() {
       const saved = savedRoom()
       if (saved) {
         session.current = saved
-        setRestoring(true)
+        setTransport("restoring")
       }
     }
     open(null)
   }
-  const leave = () => act("leave")
+  const leave = () => transport === "reconnecting" ? home() : act("leave")
   function resume() {
     setPaused(false)
-    void act("poll")
+    setTransport("reconnecting")
   }
   const ready = (ready: boolean) => act("ready", { ready })
   return <main data-skin={skin}>
@@ -424,6 +537,7 @@ export default function Home() {
       </div>
     </header>
     <div className="stage">
+      {transport === "reconnecting" && <p role="status">Reconnecting to your game…</p>}
       {restoring && <section className="panel">
         <p role="status">Reconnecting to your game…</p>
         <button className="btn" onClick={home}>Back to home</button>

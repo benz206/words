@@ -54,10 +54,16 @@ Use an ignored `.env` file locally and the hosting provider’s environment sett
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis REST endpoint |
 | `UPSTASH_REDIS_REST_TOKEN` | Server-side read/write token for the same database |
 | `GOOGLE_CLIENT_ID` | Optional web client ID for Google sign-in and persistent profile totals |
+| `ROOM_SOCKET` | Public `wss://` address of the WordBuzz Worker, set on Next.js |
+| `ROOM_SECRET` | Same private 32-byte base64url key on Next.js and the Worker |
 
-Set both Redis variables together. Production requires Redis for games. To enable Google sign-in, configure Redis and register each app origin, including `http://localhost:3000` for local testing, as an authorized JavaScript origin. The app verifies Google ID tokens on the server and needs no OAuth client secret.
+Set both Redis variables together. To enable Google sign-in, configure Redis and register each app origin, including `http://localhost:3000` for local testing, as an authorized JavaScript origin. The app verifies Google ID tokens on the server and needs no OAuth client secret.
 
-The Next.js game route validates each path and the round clock. Redis stores rooms for two hours after the last update. A version check keeps concurrent submissions from overwriting each other.
+Production runs one SQLite-backed Cloudflare Durable Object per room. Next.js issues a 30-second encrypted admission ticket. The room validates each path and round clock, then pushes scores over WebSockets. Signed-in players’ totals sync to Redis at round end or on departure. Guest moves never touch Redis.
+
+For local WebSocket testing, use a fresh development key in both `.env` and `worker/.dev.vars`. Set `APP_ORIGIN=http://localhost:3000` in `worker/.dev.vars` and `ROOM_SOCKET=ws://127.0.0.1:8787` in `.env`. Run `bunx wrangler dev --config worker/wrangler.jsonc` alongside Next.js. Leaving both room variables unset uses the HTTP game server.
+
+Vercel deploys Next.js from `main`. Deploy Worker changes separately with `bunx wrangler deploy --config worker/wrangler.jsonc`. The Worker needs only its app origin and room key. Keep Redis credentials on Next.js.
 
 Choose **Sign in** at the top right before playing. Open **Profile** to see lifetime points, words found, rounds finished, and multiplayer wins across devices. Guest games stay separate. Existing profiles keep their points and words. Rounds and wins start counting when the new counters are deployed.
 
@@ -65,6 +71,7 @@ Choose **Sign in** at the top right before playing. Open **Profile** to see life
 
 ```sh
 bun run typecheck
+bun run typecheck:worker
 bun run lint
 bun test
 bun run build

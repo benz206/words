@@ -42,6 +42,7 @@ export default function ProfilePage() {
       }
       if (method === "DELETE") {
         localStorage.removeItem("name")
+        localStorage.setItem("signout", String(Date.now()))
         window.location.replace("/")
         return
       }
