@@ -1,14 +1,14 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { Crown, Icon } from "./art"
-import { Board, useTrace } from "./board"
-import { scoreWord, type GameView } from "./game"
+import { Board, useTrace, type Verdict } from "./board"
+import { roundDurationMs, scoreWord, type GameView } from "./game"
 import "./round.css"
 
 type RoundProps = {
   game: GameView
-  act: (action: "submit" | "end" | "rematch", fields?: { path: number[] }) => Promise<string | void>
+  act: (action: "submit" | "end" | "rematch", fields?: { path: number[] }) => Promise<Verdict | void>
   busy: boolean
   lobby: () => void
   tick: (step: number) => void
@@ -17,18 +17,35 @@ type RoundProps = {
   leave: () => void
 }
 
-function Timer({ game }: { game: GameView }) {
+const roundSeconds = roundDurationMs / 1000
+const coveredTiles = Array<string>(16).fill("")
+
+function useSeconds(game: GameView) {
   const duration = Math.max(0, (game.endsAt ?? game.serverNow) - game.serverNow)
-  const [deadline] = useState(() => Date.now() + duration)
+  const deadline = useRef(Infinity)
   const [seconds, setSeconds] = useState(Math.ceil(duration / 1000))
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
-    }, 200)
-    return () => window.clearInterval(timer)
-  }, [deadline])
+    deadline.current = Math.min(deadline.current, Date.now() + duration)
+    let timer: number
+    function refresh() {
+      const left = Math.max(0, deadline.current - Date.now())
+      setSeconds(Math.ceil(left / 1000))
+      window.clearTimeout(timer)
+      if (left > 0) timer = window.setTimeout(refresh, left % 1000 || 1000)
+    }
+    timer = window.setTimeout(refresh, 0)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [duration])
 
+  return seconds
+}
+
+function Timer({ seconds }: { seconds: number }) {
   return <div className="round-timer" role="timer" aria-label="Time remaining" data-urgent={seconds <= 10}>
     <Icon name="time"/>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
   </div>
@@ -114,6 +131,13 @@ function Score({ game }: { game: GameView }) {
 }
 
 function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "act" | "tick" | "score" | "miss">) {
+  const seconds = useSeconds(game)
+  const countdown = Math.max(0, seconds - roundSeconds)
+  const [intro] = useState(countdown > 0)
+  const cue = useEffectEvent(() => tick(countdown === 0 ? 6 : 4 - countdown))
+  useEffect(() => {
+    if (intro && countdown <= 3) cue()
+  }, [intro, countdown])
   const board = useTrace(game.board, path => act("submit", { path }), tick, miss)
   const trace = board.path.map(index => game.board[index]).join("")
   const [seen, setSeen] = useState(game.found.length)
@@ -124,27 +148,35 @@ function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "ac
     confirmed.current = game.found.length
   }, [game.found.length, latest, score])
   const solo = game.mode === "solo"
+  const earned = trace ? board.feedback === "accepted" && trace : latest
+  let caption = trace || "Drag across letters to make a word"
+  if (countdown && solo) caption = "Get ready to play"
+  if (countdown && !solo) caption = `Room ${game.code} · ${game.activeCount} ${game.activeCount === 1 ? "player" : "players"}`
+  if (!seconds) caption = "Time’s up!"
   return <section className="round-view">
     <header className="round-heading">
       <h1>{solo ? "Solo round" : `Round ${game.round}`}</h1>
-      <Timer game={game}/>
+      <Timer seconds={Math.min(seconds, roundSeconds)}/>
     </header>
     <div className="round-layout">
-      <div className="round-board-column">
-        <Board {...board} reset={() => {
-          setSeen(game.found.length)
-          board.reset()
-        }}/>
+      <div className="round-board-column" data-intro={intro && seconds === roundSeconds}>
+        {countdown > 0 ? <div className="countdown" role="status">
+          <Board letters={coveredTiles} path={[]}/>
+          <strong key={countdown} data-ready={countdown > 3}>{countdown > 3 ? "Ready" : countdown}</strong>
+        </div> : <Board {...board} add={seconds ? board.add : undefined} reset={() => {
+            setSeen(game.found.length)
+            board.reset()
+          }}/>}
         <div className="round-trace" aria-live="polite">
-          {board.rejection ? <span className="rejected">{trace} · {board.rejection}</span> : trace}
-          {latest && <span key={latest} hidden={Boolean(trace)} className="earned">{latest} <strong>+{scoreWord(latest).toLocaleString("en-US")}</strong></span>}
-          {!trace && !latest && "Drag across letters to make a word"}
+          {seconds > 0 && board.rejection && <span className="rejected">{trace} · {board.rejection}</span>}
+          {seconds > 0 && earned && <span key={earned} className="earned">{earned} <strong>+{scoreWord(earned).toLocaleString("en-US")}</strong></span>}
+          {(!seconds || (!board.rejection && !earned)) && caption}
         </div>
       </div>
       <div className="round-sidebar">
         <Score game={game}/>
         <RoundPanel game={game}/>
-        {solo && <button type="button" className="btn round-end" onClick={() => void act("end")}>End round</button>}
+        {solo && <button type="button" className="btn round-end" disabled={countdown > 0 || !seconds} onClick={() => void act("end")}>End round</button>}
       </div>
     </div>
   </section>

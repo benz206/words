@@ -1,3 +1,6 @@
+export const roundDurationMs = 90_000;
+export const wordFiles = ["enable1.txt", "yawl-short.txt"];
+
 export type Session = {
   code: string;
   token: string;
@@ -19,7 +22,7 @@ export type GameView = {
   code: string;
   revision: number;
   mode: "solo" | "multi";
-  phase: "lobby" | "playing" | "results";
+  phase: "lobby" | "countdown" | "playing" | "results";
   round: number;
   youId: string;
   hostId: string;

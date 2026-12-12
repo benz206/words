@@ -29,9 +29,12 @@ export async function POST(request: NextRequest) {
     ]);
     if (limited) return limited;
     const reply = await games.dispatch(body, Date.now(), id);
+    if ("game" in reply) reply.game.serverNow = Date.now();
     return Response.json(reply, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (error instanceof GameError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof GameError) {
+      return Response.json({ error: error.message, retryAfterMs: error.retryAfterMs }, { status: error.status });
+    }
     console.error("Game request failed", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Game server unavailable. Try again shortly." }, { status: 503 });
   }

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source not "../public/enable1.txt";
+@source not "../public/yawl-short.txt";
 
 @font-face { font-family: Nunito; src: url(/nunito.ttf); font-weight: 200 1000; font-display: swap }
 @font-face { font-family: Lilita; src: url(/lilita.ttf); font-display: swap }
@@ -237,9 +238,11 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
 .lobby small, .panel label small { font-size: 13px }
 .invite, .roster-heading, .lobby-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .invite { flex-wrap: wrap; justify-content: center; gap: 6px 20px }
-.invite .btn { min-height: 40px; font-size: 15px; border-radius: 12px; padding-inline: 12px; gap: 6px }
-.invite svg { width: 19px; height: 19px }
-.invite input { max-width: 165px; margin: 0; padding: 6px }
+.invite .btn { min-height: 40px; max-width: 100%; font-size: 14px; border-radius: 12px; padding-inline: 12px; gap: 6px }
+.invite .btn span { overflow-wrap: anywhere; white-space: normal }
+.invite svg { width: 19px; height: 19px; flex: none }
+header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background: var(--paper); border-radius: 8px }
+.invite .manual-link { margin: 0; padding: 6px }
 .code { font: 400 clamp(36px, 9vw, 48px) var(--display); letter-spacing: .06em; color: var(--accent); display: inline-flex; gap: .16em; align-items: center }
 .roster-heading { margin-bottom: 8px; min-height: 32px }
 .roster-heading button { color: var(--accent); font-weight: 900; padding: 5px 0 5px 8px }

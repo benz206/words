@@ -2,17 +2,19 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Redis } from "@upstash/redis";
-import { adjacent, scoreWord, type GameView, type PlayerView, type Session, type Solution } from "../../game.ts";
+import { adjacent, roundDurationMs, scoreWord, wordFiles, type GameView, type PlayerView, type Session, type Solution } from "../../game.ts";
 import { Rooms, type Credit, type Player, type Room, type Round } from "./store.ts";
 
 type Reply = { game: GameView; session?: Session } | { ok: true };
 
 export class GameError extends Error {
   status: number;
+  retryAfterMs?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, retryAfterMs?: number) {
     super(message);
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -26,7 +28,7 @@ function loadDictionary() {
   if (dictionary) return dictionary;
   const words = new Set<string>();
   const prefixes = new Set<string>();
-  const source = readFileSync(join(process.cwd(), "public", "enable1.txt"), "utf8");
+  const source = wordFiles.map(file => readFileSync(join(process.cwd(), "public", file), "utf8")).join("\n");
   for (const word of source.toUpperCase().split(/\s+/)) {
     if (word.length < 3 || word.length > 16) continue;
     words.add(word);
@@ -89,7 +91,8 @@ function startRound(room: Room, now: number) {
     player.wordCount = 0;
   }
   room.number++;
-  room.round = { phase: "playing", board, endsAt: now + 90_000 };
+  const countdownMs = room.mode === "multi" ? 4_000 : 3_000;
+  room.round = { phase: "playing", board, endsAt: now + countdownMs + roundDurationMs };
 }
 
 function scores(room: Room): PlayerView[] {
@@ -100,13 +103,17 @@ function finishRound(room: Room, round: Round) {
   room.round = { ...round, phase: "results", standings: scores(room) };
 }
 
+function isCountingDown(round: Round | null, now: number) {
+  return round?.phase === "playing" && now < round.endsAt - roundDurationMs;
+}
+
 function view(room: Room, player: Player, now: number, hasResults = false): GameView {
   const round = room.round;
   return {
     code: room.code,
     revision: room.revision,
     mode: room.mode,
-    phase: round?.phase ?? "lobby",
+    phase: isCountingDown(round, now) ? "countdown" : round?.phase ?? "lobby",
     round: room.number,
     youId: player.id,
     hostId: room.hostId,
@@ -197,8 +204,10 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
   if (finished && room.round) finishRound(room, room.round);
   if (action === "join") {
     if (room.mode === "solo") throw new GameError(404, "Room not found.");
-    if (room.round?.phase === "playing") throw new GameError(409, "This room is playing a round.");
     const name = playerName(request.name);
+    if (room.round?.phase === "playing") {
+      throw new GameError(409, "This room is playing a round.", room.round.endsAt - now);
+    }
     expirePlayers(room, now);
     if (room.players.length >= 8) throw new GameError(409, "This room is full.");
     return { reply: joinRoom(room, name, now, userId), changed: true };
@@ -221,6 +230,7 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
   if (action !== "poll") {
     if (request.round !== room.number) throw new GameError(409, "The round has changed.");
     if (action === "submit") {
+      if (isCountingDown(room.round, now)) throw new GameError(409, "The round has not started yet.");
       const points = submit(room.round, player, request.path);
       if (player.userId !== undefined) credit = { userId: player.userId, points };
     } else {
@@ -236,7 +246,7 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
           break;
         }
         case "end":
-          if (room.mode !== "solo" || room.round?.phase !== "playing") {
+          if (room.mode !== "solo" || room.round?.phase !== "playing" || isCountingDown(room.round, now)) {
             throw new GameError(409, "Only an active solo round can end early.");
           }
           finishRound(room, room.round);

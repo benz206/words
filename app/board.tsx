@@ -22,7 +22,7 @@ type BoardProps = {
   add?: (index: number) => void
   finish?: () => void
   reset?: () => void
-  rejection?: string
+  feedback?: "accepted" | "rejected"
 }
 
 type Point = { x: number; y: number }
@@ -43,7 +43,7 @@ export function crossedTiles(from: Point, to: Point) {
   return tiles
 }
 
-export function Board({ letters, path, add, finish, reset, rejection }: BoardProps) {
+export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
   const pointer = useRef<number | null>(null)
   const previous = useRef<Point | null>(null)
   function trace(event: PointerEvent<HTMLDivElement>) {
@@ -56,7 +56,15 @@ export function Board({ letters, path, add, finish, reset, rejection }: BoardPro
     previous.current = point
   }
 
-  return <div className="board" data-rejected={Boolean(rejection)}>
+  const segments = path.slice(1).map((to, i) => {
+    const from = path[i]
+    return <line key={from + "-" + to} pathLength="1"
+      x1={from % 4 * 100 + 50} y1={Math.floor(from / 4) * 100 + 50}
+      x2={to % 4 * 100 + 50} y2={Math.floor(to / 4) * 100 + 50}
+      style={{ animationDelay: add ? "0ms" : i * 36 + "ms" }}/>
+  })
+
+  return <div className="board" data-feedback={feedback}>
     <div className="tiles"
       onPointerDown={event => {
         if (!add || event.button !== 0 || !event.isPrimary) return
@@ -80,23 +88,20 @@ export function Board({ letters, path, add, finish, reset, rejection }: BoardPro
       {letters.map((letter, i) => <div key={i} className={path.includes(i) ? "tile selected" : "tile"}>
         <span>{letter}</span>
       </div>)}
-      <svg viewBox="0 0 400 400" aria-hidden="true" stroke="var(--link)" strokeWidth="20" strokeLinecap="round">
-        {path.slice(1).map((to, i) => {
-          const from = path[i]
-          return <line key={from + "-" + to} pathLength="1"
-            x1={from % 4 * 100 + 50} y1={Math.floor(from / 4) * 100 + 50}
-            x2={to % 4 * 100 + 50} y2={Math.floor(to / 4) * 100 + 50}
-            style={{ animationDelay: add ? "0ms" : i * 36 + "ms" }}/>
-        })}
+      <svg viewBox="0 0 400 400" aria-hidden="true" strokeLinecap="round">
+        {add && <g stroke="#101014" strokeWidth="23">{segments}</g>}
+        <g stroke="var(--link)" strokeWidth={add ? 16 : 20}>{segments}</g>
       </svg>
     </div>
   </div>
 }
 
-export function useTrace(letters: string[], submit: (path: number[]) => Promise<string | void>, tick: (step: number) => void, miss: () => void) {
+export type Verdict = { feedback: "accepted" } | { feedback: "rejected"; reason: string }
+
+export function useTrace(letters: string[], submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void) {
   const current = useRef<number[]>([])
   const [path, setPath] = useState<number[]>([])
-  const [rejection, setRejection] = useState("")
+  const [verdict, setVerdict] = useState<Verdict>()
   const timeout = useRef(0)
   useEffect(() => () => {
     current.current = []
@@ -104,7 +109,7 @@ export function useTrace(letters: string[], submit: (path: number[]) => Promise<
   }, [])
   function reset() {
     window.clearTimeout(timeout.current)
-    setRejection("")
+    setVerdict(undefined)
     update([])
   }
   function update(next: number[]) {
@@ -123,15 +128,14 @@ export function useTrace(letters: string[], submit: (path: number[]) => Promise<
   async function finish() {
     const completed = current.current
     if (!completed.length) return
-    timeout.current = window.setTimeout(() => setPath([]), 85)
-    const problem = await submit(completed)
+    const result = await submit(completed)
     if (current.current !== completed) return
-    window.clearTimeout(timeout.current)
-    if (!problem) return setPath([])
-    miss()
-    setPath(completed)
-    setRejection(problem)
-    timeout.current = window.setTimeout(reset, 650)
+    if (!result) return reset()
+    const rejected = result.feedback === "rejected"
+    if (rejected) miss()
+    setVerdict(result)
+    timeout.current = window.setTimeout(reset, rejected ? 650 : 320)
   }
-  return { letters, path, add, finish, reset, rejection }
+  const rejection = verdict?.feedback === "rejected" ? verdict.reason : ""
+  return { letters, path, add, finish, reset, feedback: verdict?.feedback, rejection }
 }

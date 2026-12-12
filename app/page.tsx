@@ -2,27 +2,58 @@
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { useGameAudio } from "./audio"
-import { Preview } from "./board"
+import { Preview, type Verdict } from "./board"
 import { Crown, Icon } from "./art"
-import { wordProblem, type GameView, type Session } from "./game"
+import { wordFiles, wordProblem, type GameView, type Session } from "./game"
 import { Round } from "./round"
 import { ProfilePanel } from "./profile"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Profile"
 type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer"
-type Reply = { game: GameView; session?: Session } | { error: string } | { ok: true }
+type Reply = { game: GameView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
 
 function savedRoom(): Session | null {
   const room = sessionStorage.getItem("room")
   return room ? JSON.parse(room) : null
 }
 
-function clearInvite() {
+function roomUrl(code: string) {
+  const url = new URL(window.location.pathname, window.location.href)
+  url.searchParams.set("room", code)
+  return url
+}
+
+function setRoomUrl(code?: string) {
   const url = new URL(window.location.href)
-  if (!url.searchParams.has("room")) return
-  url.searchParams.delete("room")
-  window.history.replaceState(window.history.state, "", url)
+  if (code) url.searchParams.set("room", code)
+  else url.searchParams.delete("room")
+  if (url.href !== window.location.href) window.history.replaceState(null, "", url)
+}
+
+function InviteLink({ code, compact = false }: { code: string; compact?: boolean }) {
+  const [state, setState] = useState<"ready" | "copied" | "manual">("ready")
+  const url = roomUrl(code)
+  useEffect(() => {
+    if (state !== "copied") return
+    const timer = setTimeout(() => setState("ready"), 2000)
+    return () => clearTimeout(timer)
+  }, [state])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url.href)
+      setState("copied")
+    } catch {
+      setState("manual")
+    }
+  }
+  if (state === "manual") return <input className="manual-link" readOnly aria-label="Invite link" value={url.href} onFocus={event => event.target.select()}/>
+  const copied = state === "copied"
+  return <button className={compact ? "icon-btn" : "btn"} title={url.href}
+    aria-label={copied ? "Link copied" : "Copy invite link"} onClick={copy}>
+    <Icon name={copied ? "check" : "link"}/>
+    {!compact && <span>{url.host}{url.pathname}{url.search}</span>}
+  </button>
 }
 
 function Dialog({ title, close, children }: { title: Panel; close: () => void; children: ReactNode }) {
@@ -52,7 +83,6 @@ function Lobby({ game, start, transfer, results, busy }: {
   busy: boolean
 }) {
   const [notice, setNotice] = useState("")
-  const [manualLink, setManualLink] = useState("")
   const [choosing, setChoosing] = useState(false)
   const leader = game.youId === game.hostId
   const canTransfer = leader && game.roster.length > 1
@@ -60,15 +90,12 @@ function Lobby({ game, start, transfer, results, busy }: {
   const waiting = game.round === 0 && game.roster.length < 2
   const startLabel = game.round ? `Start round ${game.round + 1}` : "Start game"
 
-  async function copy(link: boolean) {
-    const invite = new URL("/", window.location.href)
-    invite.searchParams.set("room", game.code)
+  async function copyCode() {
     try {
-      await navigator.clipboard.writeText(link ? invite.href : game.code)
-      setNotice(link ? "Invite link copied!" : "Room code copied!")
+      await navigator.clipboard.writeText(game.code)
+      setNotice("Room code copied!")
     } catch {
-      if (link) setManualLink(invite.href)
-      else setNotice("Share the code below")
+      setNotice("Share the code below")
     }
     window.setTimeout(() => setNotice(""), 2500)
   }
@@ -77,10 +104,8 @@ function Lobby({ game, start, transfer, results, busy }: {
     <div className="text-center">
       <p role="status">{notice || "Room code"}</p>
       <div className="invite">
-        <button className="code" aria-label={`Copy room code ${game.code}`} onClick={() => copy(false)}>{game.code}<Icon name="copy"/></button>
-        {manualLink
-          ? <input readOnly aria-label="Invite link" value={manualLink} onFocus={event => event.target.select()}/>
-          : <button className="btn" onClick={() => copy(true)}><Icon name="link"/>Copy invite link</button>}
+        <button className="code" aria-label={`Copy room code ${game.code}`} onClick={copyCode}>{game.code}<Icon name="copy"/></button>
+        <InviteLink code={game.code}/>
       </div>
     </div>
     <div>
@@ -120,16 +145,17 @@ export default function Home() {
   const [game, setGame] = useState<GameView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [joinAt, setJoinAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const timer = useRef<number>(0)
   const session = useRef<Session | null>(null)
   const dictionary = useRef<Set<string> | undefined>(undefined)
 
-  const audio = useGameAudio(game?.phase === "playing")
+  const active = game?.phase === "countdown" || game?.phase === "playing"
+  const audio = useGameAudio(active)
 
   function open(next: Panel | null) {
-    if (panel === "Join room") clearInvite()
     setError("")
     setPanel(next)
   }
@@ -137,6 +163,7 @@ export default function Home() {
   function home() {
     session.current = null
     sessionStorage.removeItem("room")
+    setRoomUrl()
     setRestoring(false)
     setGame(null)
     setLobbyRound(null)
@@ -149,12 +176,12 @@ export default function Home() {
     timer.current = window.setTimeout(() => setError(""), 2600)
   }
 
-  async function act(action: Action, fields?: { path: number[] } | { playerId: string }) {
+  async function act(action: Action, fields?: { path: number[] } | { playerId: string }): Promise<Verdict | void> {
     const current = session.current
     if (game && fields && "path" in fields) {
       const word = fields.path.map(index => game.board[index]).join("")
       const problem = wordProblem(word, game.found, dictionary.current)
-      if (problem) return problem
+      if (problem) return { feedback: "rejected", reason: problem }
     }
     const entering = action === "solo" || action === "create" || action === "join"
     const playerName = action === "solo" ? "You" : name
@@ -173,15 +200,27 @@ export default function Home() {
       const data: Reply = await response.json()
       if (session.current !== current) return
       if ("error" in data) {
-        if (action === "submit" && [400, 409].includes(response.status)) return data.error
+        if (action === "join" && data.retryAfterMs) {
+          setRoomUrl(code)
+          setError("")
+          setJoinAt(Date.now() + data.retryAfterMs)
+          return
+        }
+        if (action === "submit" && [400, 409].includes(response.status)) {
+          return { feedback: "rejected", reason: data.error }
+        }
         if (current && [400, 403, 404].includes(response.status) && (action === "poll" || action === "leave")) {
           home()
-          if (restoring && current.code === code) open("Join room")
+          if (restoring && current.code === code) {
+            setRoomUrl(code)
+            open("Join room")
+          }
         }
         warn(data.error)
         return
       }
       if ("ok" in data) return home()
+      if (data.session || restoring) setRoomUrl(data.game.mode === "multi" ? data.game.code : undefined)
       setRestoring(false)
       if (data.session) {
         session.current = data.session
@@ -200,6 +239,7 @@ export default function Home() {
         }
         return data.game
       })
+      if (action === "submit") return { feedback: "accepted" }
     } catch {
       warn("Couldn’t reach the game. Check your connection.")
     } finally {
@@ -208,17 +248,29 @@ export default function Home() {
   }
 
   const poll = useEffectEvent(() => act("poll"))
+  const retryJoin = useEffectEvent(() => {
+    setJoinAt(null)
+    void act("join")
+  })
+
+  useEffect(() => {
+    if (!joinAt) return
+    const timeout = window.setTimeout(retryJoin, Math.max(0, joinAt - Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [joinAt])
 
   useEffect(() => {
     const controller = new AbortController()
     async function loadWords() {
       try {
-        const response = await fetch("/enable1.txt", { signal: controller.signal })
-        if (!response.ok || !response.headers.get("content-type")?.includes("text/plain")) {
-          throw new Error("Could not load the word list.")
-        }
-        const words = await response.text()
-        dictionary.current = new Set(words.toUpperCase().split(/\s+/))
+        const lists = await Promise.all(wordFiles.map(async file => {
+          const response = await fetch(`/${file}`, { signal: controller.signal })
+          if (!response.ok || !response.headers.get("content-type")?.includes("text/plain")) {
+            throw new Error(`Could not load ${file}.`)
+          }
+          return response.text()
+        }))
+        dictionary.current = new Set(lists.join("\n").toUpperCase().split(/\s+/))
       } catch (error) {
         if (!controller.signal.aborted) console.warn("Using server word checks only.", error)
       }
@@ -241,7 +293,6 @@ export default function Home() {
           setPanel("Join room")
           return
         }
-        clearInvite()
       }
       if (saved) {
         session.current = saved
@@ -254,7 +305,7 @@ export default function Home() {
   const multi = game?.mode === "multi"
   const played = game?.players.some(player => player.id === game.youId)
   const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && (!played || lobbyRound === game.round))
-  const remaining = !multi && game?.phase === "playing" && game.endsAt ? game.endsAt - game.serverNow : null
+  const remaining = !multi && active && game.endsAt ? game.endsAt - game.serverNow : null
   useEffect(() => {
     if (!restoring && !multi && remaining === null) return
     let stopped = false
@@ -273,6 +324,8 @@ export default function Home() {
   function close() {
     if (panel === "Join room") {
       if (busy) return
+      setJoinAt(null)
+      setRoomUrl()
       const saved = savedRoom()
       if (saved) {
         session.current = saved
@@ -284,10 +337,11 @@ export default function Home() {
   const leave = () => act("leave")
   return <main data-skin={skin}>
     <header className="flex items-center justify-between">
-      {game ? <button className="utility" onClick={() => game.phase === "playing" ? open("Leave game?") : leave()}>
+      {game ? <button className="utility" onClick={() => active ? open("Leave game?") : leave()}>
         <Icon name="back"/>{game.phase === "results" && !multi ? "Home" : "Leave"}
       </button> : <button className="utility" aria-label="How to play" onClick={() => open("How to play")}><Icon name="help"/><span>How to play</span></button>}
       <div className="flex items-center gap-3">
+        {multi && !inLobby && <InviteLink code={game.code} compact/>}
         {!game && !restoring && <button className="utility" onClick={() => open("Profile")}><Icon name="person"/>Profile</button>}
         <button className="utility" onClick={() => open("Skins")}><Icon name="palette"/>Skins</button>
         <button className="icon-btn music" aria-label="Background music" aria-pressed={audio.music}
@@ -320,7 +374,7 @@ export default function Home() {
         start={() => act(game.round ? "rematch" : "start")}
         transfer={playerId => act("transfer", { playerId })}
         results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
-      {game && !inLobby && <Round key={game.phase + game.round} game={game} act={act} busy={busy}
+      {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy}
         tick={audio.tick} score={audio.score} miss={audio.miss} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
     {panel && <Dialog title={panel} close={close}>
@@ -338,7 +392,7 @@ export default function Home() {
           <tr><th>Points</th><td>100</td><td>400</td><td>800</td><td>1,400</td></tr>
         </tbody></table>
         <p>Each letter after six adds 400 points. Select a solution after the round to see its path.</p>
-        <small>ENABLE word list by Alan Beale and M. Leo Cooper</small>
+        <small>ENABLE by Alan Beale and M. Leo Cooper, with short words from Cooper’s YAWL.</small>
       </>}
       {panel === "Skins" && <div className="skins grid grid-cols-2 gap-3">
         {skins.map(option => <button data-skin={option} key={option} aria-pressed={skin === option}
@@ -349,13 +403,17 @@ export default function Home() {
       </div>}
       {(panel === "Join room" || panel === "Create room") && <form className="grid gap-4" onSubmit={event => {
         event.preventDefault()
+        if (busy || joinAt) return
         void act(panel === "Join room" ? "join" : "create")
       }}>
-        <label>Display name<input required autoComplete="nickname" maxLength={24} value={name} placeholder="Choose your name" onChange={e => setName(e.target.value)}/>
+        <label>Display name<input disabled={busy || !!joinAt} required autoComplete="nickname" maxLength={24} value={name} placeholder="Choose your name" onChange={e => setName(e.target.value)}/>
           <small>Shown to everyone in the room. Guests welcome.</small>
         </label>
-        {panel === "Join room" && <label>Room code<input required minLength={4} maxLength={4} autoCapitalize="characters" placeholder="ABCD" value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}/></label>}
-        <button className="btn primary" disabled={busy || !name.trim() || (panel === "Join room" && code.length !== 4)}>{panel}</button>
+        {panel === "Join room" && <label>Room code<input disabled={busy || !!joinAt} required minLength={4} maxLength={4} autoCapitalize="characters" placeholder="ABCD" value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}/></label>}
+        {joinAt ? <>
+          <p role="status">Round in progress. We’ll try to join when it ends.</p>
+          <button className="btn" type="button" onClick={() => setJoinAt(null)}>Cancel wait</button>
+        </> : <button className="btn primary" disabled={busy || !name.trim() || (panel === "Join room" && code.length !== 4)}>{panel}</button>}
       </form>}
       {panel === "Leave game?" && <>
         <p>You’ll lose your progress in this round.</p>

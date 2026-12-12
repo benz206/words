@@ -89,15 +89,57 @@
   font-size: 14px;
 }
 
-.board[data-rejected=true] {
-  --selected: #ff8388;
-  --link: #e32246;
+.round-view:not(.round-results) .board {
+  --link: white;
+  --selected: var(--base);
 }
 
-.board[data-rejected=true] .tile.selected {
+.round-view .board[data-feedback=accepted] {
+  --link: #13db71;
+  --selected: #9af5c8;
+}
+
+.round-view .board[data-feedback=rejected] {
+  --selected: #ff8388;
+  --link: #ff173e;
+}
+
+.board[data-feedback=rejected] .tile.selected {
   border-color: #a4102c;
   transition: none;
 }
+
+.round-view .board[data-feedback] .tiles line {
+  animation: none;
+  stroke-dasharray: none;
+}
+
+.countdown {
+  display: grid;
+  place-items: center;
+}
+
+.countdown > * { grid-area: 1 / 1 }
+.countdown .tiles { cursor: default }
+.countdown .tile { background: color-mix(in srgb, var(--base) 45%, var(--paper)) }
+.countdown .tile::before { content: ""; width: 18%; aspect-ratio: 1; background: var(--base); border-radius: 50% }
+.countdown .tile span { display: none }
+
+.countdown strong {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 43cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: max(2px, .85cqi) solid var(--ink);
+  box-shadow: 0 1.3cqi var(--ink);
+  background: var(--paper);
+  color: var(--accent);
+  font: 400 28cqi/1 var(--display);
+}
+
+.countdown strong[data-ready=true] { font-size: 12cqi }
 
 .round-trace .rejected {
   background: #ffe1e4;
@@ -147,7 +189,30 @@
   to { opacity: 1; transform: translateY(0) }
 }
 
+@keyframes flip-open {
+  from { transform: perspective(450px) rotateY(-90deg) }
+  75% { transform: perspective(450px) rotateY(7deg) }
+  to { transform: perspective(450px) rotateY(0) }
+}
+
+@keyframes count-in {
+  from { opacity: .5; transform: scale(.78) }
+  65% { transform: scale(1.06) }
+  to { transform: scale(1) }
+}
+
+@keyframes flash-line {
+  0%, 100% { opacity: 1 }
+  45% { opacity: .48 }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .countdown strong { animation: count-in 200ms ease-out }
+  [data-intro=true] > .board .tile { animation: flip-open 205ms ease-out backwards }
+  [data-intro=true] > .board .tile:nth-child(4n+2) { animation-delay: 16ms }
+  [data-intro=true] > .board .tile:nth-child(4n+3) { animation-delay: 32ms }
+  [data-intro=true] > .board .tile:nth-child(4n) { animation-delay: 48ms }
+  .board[data-feedback=rejected] svg g:last-child { animation: flash-line 250ms ease-out }
   .round-view:not(.round-results) .round-score strong { animation: score-pop 230ms ease-out }
   .earned { animation: word-rise 170ms ease-out }
 }
