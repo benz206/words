@@ -2,17 +2,17 @@
 
 [Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to seven friends to find words on a shared board. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
 
-![A green path spells STAINED and previews 1,800 points during a multiplayer round](screenshots/playing.png)
+![Green tiles spell INTOLERATIONS and preview 4,200 points on a 5×5 board](screenshots/playing.png)
 
 ## How to play
 
-Drag through neighboring letters, including diagonals. Use a tile once per word and backtrack one tile to undo a letter. A green line previews a new word and its point value. Lift to submit, or keep going for a longer word. A red flash explains why a submission didn’t count.
+Drag through neighboring letters, including diagonals. Use a tile once per word and backtrack one tile to undo a letter. Selected tiles light up white, then turn green when you find a new word. Its point value appears above the board. Lift to submit, or keep going for a longer word. A red flash explains why a submission didn’t count.
 
 | Letters | 3 | 4 | 5 | 6 | Each extra letter |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Points | 100 | 400 | 800 | 1,400 | +400 |
 
-After the round, select any word in **All words** to see its path. Previews, scoring, and solutions use [ENABLE](public/enable1.txt) and [additional short words](public/yawl-short.txt) from [YAWL](https://github.com/BartMassey/wordlists/blob/main/README-yawl-official.md).
+After the round, select any word in **All words** to see its path. Previews, scoring, and solutions use [ENABLE](public/enable1.txt) and [additional words](public/yawl-short.txt) from [YAWL](https://github.com/BartMassey/wordlists/blob/main/README-yawl-official.md).
 
 ## Play with friends
 

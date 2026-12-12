@@ -461,7 +461,7 @@ export default function Home() {
           <tr><th>Points</th><td>100</td><td>400</td><td>800</td><td>1,400</td></tr>
         </tbody></table>
         <p>Each letter after six adds 400 points. Select a solution after the round to see its path.</p>
-        <small>ENABLE by Alan Beale and M. Leo Cooper, with short words from Cooper’s YAWL.</small>
+        <small>ENABLE by Alan Beale and M. Leo Cooper, with additional words from Cooper’s YAWL.</small>
       </>}
       {panel === "Skins" && <div className="skins grid grid-cols-2 gap-3">
         {skins.map(option => <button data-skin={option} key={option} aria-pressed={skin === option}

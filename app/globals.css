@@ -197,20 +197,6 @@ main > header { padding: 0 3.8vw }
 .tile.selected { background: var(--selected) }
 .tiles svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 .tile span { z-index: 1; position: relative }
-@keyframes draw-link {
-  from { stroke-dashoffset: 1 }
-  to { stroke-dashoffset: 0 }
-}
-@keyframes tile-press {
-  from { transform: scale(.94) }
-  70% { transform: scale(1.035) }
-  to { transform: scale(1) }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .round-view .tile { transition: background-color 90ms ease-out }
-  .round-view .selected { animation: tile-press 145ms ease-out }
-  .round-view .tiles line { stroke-dasharray: 1; animation: draw-link 95ms ease-out both }
-}
 dialog { color: inherit; background: none; overflow: visible; margin: auto; width: min(440px, 92vw) }
 dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
 .panel {

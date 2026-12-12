@@ -162,6 +162,11 @@ function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, 
     </header>
     <div className="round-layout">
       <div className="round-board-column" data-intro={intro && seconds === roundSeconds}>
+        <div className="round-trace" aria-live="polite" data-long={trace.length > 14}>
+          {seconds > 0 && board.rejection && <span className="rejected">{trace} · {board.rejection}</span>}
+          {seconds > 0 && earned && <span className="earned">{earned} (+{scoreWord(earned)})</span>}
+          {(!seconds || (!board.rejection && !earned)) && caption}
+        </div>
         {countdown > 0 ? <div className="countdown" role="status">
           <Board letters={game.board.map(() => "")} path={[]}/>
           <strong key={countdown} data-ready={countdown > 3}>{countdown > 3 ? "Ready" : countdown}</strong>
@@ -169,11 +174,6 @@ function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, 
             setSeen(game.found.length)
             board.reset()
           }}/>}
-        <div className="round-trace" aria-live="polite">
-          {seconds > 0 && board.rejection && <span className="rejected">{trace} · {board.rejection}</span>}
-          {seconds > 0 && earned && <span key={earned} className="earned">{earned} <strong>+{scoreWord(earned).toLocaleString("en-US")}</strong></span>}
-          {(!seconds || (!board.rejection && !earned)) && caption}
-        </div>
       </div>
       <div className="round-sidebar">
         <Score game={game}/>

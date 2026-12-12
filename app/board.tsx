@@ -57,13 +57,7 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
     previous.current = point
   }
 
-  const segments = path.slice(1).map((to, i) => {
-    const from = path[i]
-    return <line key={from + "-" + to} pathLength="1"
-      x1={from % size * 100 + 50} y1={Math.floor(from / size) * 100 + 50}
-      x2={to % size * 100 + 50} y2={Math.floor(to / size) * 100 + 50}
-      style={{ animationDelay: add ? "0ms" : i * 36 + "ms" }}/>
-  })
+  const points = path.map(cell => `${cell % size * 100 + 50},${Math.floor(cell / size) * 100 + 50}`).join(" ")
 
   return <div className="board" data-size={size} data-feedback={feedback}>
     <div className="tiles"
@@ -89,9 +83,9 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
       {letters.map((letter, i) => <div key={i} className={path.includes(i) ? "tile selected" : "tile"}>
         <span>{letter}</span>
       </div>)}
-      <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" strokeLinecap="round">
-        {add && <g stroke="#101014" strokeWidth="23">{segments}</g>}
-        <g stroke="var(--link)" strokeWidth={add ? 16 : 20}>{segments}</g>
+      <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        {add && !feedback && <polyline points={points} stroke="#101014" strokeWidth="18"/>}
+        <polyline points={points} stroke="var(--link)" strokeWidth={add ? 13 : 20}/>
       </svg>
     </div>
   </div>

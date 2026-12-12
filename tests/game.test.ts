@@ -46,6 +46,14 @@ test("short international words and original entries both appear in solutions", 
   for (const word of ["BOR", "EST", "CATS"]) assert(words.includes(word), word);
 });
 
+test("a five-by-five board supports the full INTOLERATIONS swipe and its singular", () => {
+  const solutions = solveBoard(Array.from("FLVDU" + "EDIWR" + "ATNOH" + "ROLSS" + "AETNI"));
+  const plural = solutions.find(solution => solution.word === "INTOLERATIONS");
+  assert(plural);
+  assert.equal(scoreWord(plural.word), 4200);
+  assert(solutions.some(solution => solution.word === "INTOLERATION"));
+});
+
 test("solutions follow diagonals without wrapping a row or reusing tiles", () => {
   const solutions = solveBoard(Array.from("CXXX" + "XAXX" + "XXTX" + "XXXS"));
   assert.deepEqual(solutions.find(({ word }) => word === "CATS")?.path, [0, 5, 10, 15]);

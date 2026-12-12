@@ -98,28 +98,41 @@
 
 .round-view:not(.round-results) .board {
   --link: white;
-  --selected: var(--base);
+  --selected: white;
+  --tile: color-mix(in srgb, var(--base) 52%, white);
 }
 
-.round-view .board[data-feedback=ready],
-.round-view .board[data-feedback=accepted] {
-  --link: #13db71;
-  --selected: #9af5c8;
+.round-view:not(.round-results) .round-trace {
+  height: 34px;
+  min-height: 0;
+  margin-block: 0 10px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.round-view .board:is([data-feedback=ready], [data-feedback=accepted]) {
+  --selected: #a7f594;
+  border-color: #4caf58;
+}
+
+.round-view .tiles svg { opacity: .75 }
+
+.round-trace .earned {
+  border-radius: 10px;
+  background: #a7f594;
+  color: #173922;
+  padding: 5px 12px;
+  box-shadow: 0 2px #388549;
+  font-weight: 1000;
 }
 
 .round-view .board[data-feedback=rejected] {
-  --selected: #ff8388;
+  --selected: white;
   --link: #ff173e;
 }
 
 .board[data-feedback=rejected] .tile.selected {
   border-color: #a4102c;
-  transition: none;
-}
-
-.round-view .board[data-feedback] .tiles line {
-  animation: none;
-  stroke-dasharray: none;
 }
 
 .countdown {
@@ -193,11 +206,6 @@
   45% { transform: scale(1.11); color: var(--accent) }
 }
 
-@keyframes word-rise {
-  from { opacity: 0; transform: translateY(6px) }
-  to { opacity: 1; transform: translateY(0) }
-}
-
 @keyframes flip-open {
   from { transform: perspective(450px) rotateY(-90deg) }
   75% { transform: perspective(450px) rotateY(7deg) }
@@ -221,9 +229,8 @@
   [data-intro=true] > .board .tile:nth-child(4n+2) { animation-delay: 16ms }
   [data-intro=true] > .board .tile:nth-child(4n+3) { animation-delay: 32ms }
   [data-intro=true] > .board .tile:nth-child(4n) { animation-delay: 48ms }
-  .board[data-feedback=rejected] svg g:last-child { animation: flash-line 250ms ease-out }
+  .board[data-feedback=rejected] polyline { animation: flash-line 250ms ease-out }
   .round-view:not(.round-results) .round-score strong { animation: score-pop 230ms ease-out }
-  .earned { animation: word-rise 170ms ease-out }
 }
 
 .round-score p {
@@ -439,6 +446,11 @@
     margin-inline: calc((100% - min(90vw, 390px)) / 2);
   }
 
+  .round-view:not(.round-results) .round-trace { height: 24px; margin-bottom: 7px }
+  .round-trace .earned { padding: 3px 8px }
+  .round-trace[data-long=true] { font-size: 11px }
+  .round-view:not(.round-results) .round-layout { row-gap: 12px }
+
   .round-sidebar {
     width: 100%;
     gap: 7px;
@@ -544,6 +556,9 @@
     margin-top: 4px;
     font-size: 12px;
   }
+
+  .round-view:not(.round-results) .round-trace { height: 20px; margin-bottom: 5px }
+  .round-trace .earned { padding: 2px 6px }
 
   .round-layout,
   .round-sidebar {

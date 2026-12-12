@@ -1937,6 +1937,8 @@ inlaw
 innit
 inorb
 intil
+intoleration
+intolerations
 intra
 inula
 inust
