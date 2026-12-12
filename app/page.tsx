@@ -6,10 +6,10 @@ import { Preview, type Verdict } from "./board"
 import { Crown, Icon, Wins } from "./art"
 import { boardSizes, roundDurations, wordFiles, type GameView, type Session } from "./game"
 import { ReadyButton, Round } from "./round"
-import { AccountButton, ProfilePanel } from "./profile"
+import { AccountButton } from "./profile"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
-type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Profile"
+type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Room paused"
 type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
 type Settings = Pick<GameView, "size" | "duration">
 type Reply = { game: GameView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
@@ -68,7 +68,7 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
     onClick={e => { if (e.target === e.currentTarget) close() }}>
     <div className="panel">
       <div className="flex items-center justify-between gap-4">
-        <h2 id="dialog-title">{title === "Profile" ? "Lifetime stats" : title}</h2>
+        <h2 id="dialog-title">{title}</h2>
         <button aria-label="Close" onClick={close}><Icon name="close"/></button>
       </div>
       {children}
@@ -168,6 +168,7 @@ export default function Home() {
   const [game, setGame] = useState<GameView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [joinAt, setJoinAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -188,6 +189,7 @@ export default function Home() {
     sessionStorage.removeItem("room")
     setRoomUrl()
     setRestoring(false)
+    setPaused(false)
     setGame(null)
     setLobbyRound(null)
     open(null)
@@ -229,8 +231,9 @@ export default function Home() {
         }
         if (current && [400, 403, 404].includes(response.status) && (action === "poll" || action === "leave")) {
           home()
-          if (restoring && current.code === code) {
-            setRoomUrl(code)
+          if ((restoring && current.code === code) || (game?.mode === "multi" && action === "poll" && response.status === 403)) {
+            setCode(current.code)
+            setRoomUrl(current.code)
             open("Join room")
           }
         }
@@ -238,6 +241,7 @@ export default function Home() {
         return
       }
       if ("ok" in data) return home()
+      if (data.game.phase === "countdown" || data.game.phase === "playing") setPaused(false)
       if (data.session || restoring) setRoomUrl(data.game.mode === "multi" ? data.game.code : undefined)
       setRestoring(false)
       if (data.session) {
@@ -324,20 +328,63 @@ export default function Home() {
   const played = game?.players.some(player => player.id === game.youId)
   const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && (!played || lobbyRound === game.round))
   const remaining = active && game.endsAt ? Math.max(0, game.endsAt - game.serverNow) : null
-  const pollDelay = multi ? Math.min(1000, remaining ?? 1000) : remaining
+  const waiting = multi && !active
+  const seats = game?.roster.length
+  const pausedRoom = paused && waiting
   useEffect(() => {
-    if (!restoring && pollDelay === null) return
-    let stopped = false
-    async function refresh() {
-      await poll()
-      if (!stopped) timeout = setTimeout(refresh, 1000)
+    if (!waiting || pausedRoom) return
+    let idle: number
+    function reset() {
+      window.clearTimeout(idle)
+      idle = window.setTimeout(() => setPaused(true), 120_000)
     }
-    let timeout = setTimeout(refresh, pollDelay ?? 0)
+    reset()
+    window.addEventListener("pointerdown", reset)
+    window.addEventListener("keydown", reset)
+    return () => {
+      window.clearTimeout(idle)
+      window.removeEventListener("pointerdown", reset)
+      window.removeEventListener("keydown", reset)
+    }
+  }, [waiting, pausedRoom, seats])
+
+  useEffect(() => {
+    if (pausedRoom || (!restoring && !multi && remaining === null)) return
+    let stopped = false
+    let running = false
+    let timeout: number
+    const deadline = remaining === null ? Infinity : Date.now() + remaining
+    function interval() {
+      if (multi && document.hidden) return 20_000
+      if (!waiting) return 2500
+      return seats === 1 ? 5000 : 2000
+    }
+    function schedule() {
+      const untilEnd = Math.max(0, deadline - Date.now())
+      const delay = multi ? Math.min(interval(), untilEnd) : untilEnd
+      timeout = window.setTimeout(refresh, restoring ? 0 : delay)
+    }
+    async function refresh() {
+      if (running) return
+      running = true
+      await poll()
+      running = false
+      if (!stopped) timeout = window.setTimeout(refresh, interval())
+    }
+    function visibility() {
+      if (running) return
+      window.clearTimeout(timeout)
+      if (document.hidden) schedule()
+      else void refresh()
+    }
+    schedule()
+    if (multi) document.addEventListener("visibilitychange", visibility)
     return () => {
       stopped = true
       clearTimeout(timeout)
+      document.removeEventListener("visibilitychange", visibility)
     }
-  }, [pollDelay, restoring])
+  }, [remaining, multi, seats, waiting, pausedRoom, restoring])
 
   function close() {
     if (panel === "Join room") {
@@ -353,6 +400,10 @@ export default function Home() {
     open(null)
   }
   const leave = () => act("leave")
+  function resume() {
+    setPaused(false)
+    void act("poll")
+  }
   const ready = (ready: boolean) => act("ready", { ready })
   return <main data-skin={skin}>
     <header className="flex items-center justify-between">
@@ -369,7 +420,7 @@ export default function Home() {
         <button className="icon-btn" aria-label={audio.sound ? "Mute effects" : "Enable effects"} onClick={audio.toggleSound}>
           <Icon name={audio.sound ? "sound" : "muted"}/>
         </button>
-        {!game && !restoring && <AccountButton open={panel === "Profile"} onClick={() => open("Profile")}/>}
+        {!game && !restoring && <AccountButton/>}
       </div>
     </header>
     <div className="stage">
@@ -397,13 +448,11 @@ export default function Home() {
       {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
         tick={audio.tick} score={audio.score} miss={audio.miss} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
+    {pausedRoom && !panel && <Dialog title="Room paused" close={resume}>
+      <p>Updates paused after two minutes of inactivity. Your seat may have expired.</p>
+      <button className="btn primary" onClick={resume}>Resume</button>
+    </Dialog>}
     {panel && <Dialog title={panel} close={close}>
-      {panel === "Profile" && <ProfilePanel onName={value => {
-        if (!value) {
-          localStorage.removeItem("name")
-          setName("")
-        } else if (!name) setName(value.slice(0, 24))
-      }}/>}
       {panel === "How to play" && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
         <p>Share a link or code with up to seven friends. The leader can start rounds or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>

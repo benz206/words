@@ -1,0 +1,75 @@
+.profile-layout {
+  width: min(94vw, 860px);
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 22px;
+  align-items: center;
+}
+.profile-layout .panel { width: auto; min-width: 0; padding: clamp(16px, 2.6vw, 28px) }
+.profile-layout .profile-name { font: 400 32px var(--display) }
+.identity h2 { font: 900 16px Nunito, sans-serif }
+.profile-layout .profile-stats p { background: color-mix(in srgb, var(--base) 60%, white) }
+.profile-layout .profile-stats p:last-child { background: var(--selected) }
+.sign-in { width: min(92vw, 410px); text-align: center }
+.profile-layout .friends { gap: 12px }
+.friends-heading, .friend-code, .friend-code button, .friends form, .friend-tabs, .friend-list li,
+.friends-footer, .friends-footer div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.friends-heading, .friend-code, .friends-footer { justify-content: space-between }
+.friend-code button { font-weight: 950; letter-spacing: .055em }
+.friend-code button span { user-select: all }
+.friend-code svg, .friends-footer svg { width: 18px; height: 18px }
+.friends form input { min-width: 0; margin: 0; padding: 9px 12px }
+.friends .btn { font-size: 15px; min-height: 44px; border-radius: 12px }
+.friend-tabs button, .friend-list button {
+  font-size: 14px;
+  font-weight: 900;
+  white-space: nowrap;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+.friend-tabs button { flex: 1; padding-inline: 3px }
+.friend-tabs button[aria-pressed=true] { background: var(--base); box-shadow: inset 0 0 0 1.5px var(--ink) }
+.friend-list { min-height: 126px }
+.friend-list li { min-height: 42px }
+.friend-list .avatar { background: var(--base) }
+.friend-list bdi { flex: 1 }
+.friend-list small { font-size: 11px }
+.friend-list .empty { justify-content: center; text-align: center; height: 100%; font-size: 15px; color: #585568 }
+.friends-footer { min-height: 20px; font-size: 13px }
+.friends-footer div { white-space: nowrap }
+@media (max-width: 760px), (max-height: 590px) {
+  .profile-layout { gap: 12px; font-size: 14px }
+  .profile-layout .panel { padding: 12px; gap: 7px }
+  .profile-layout .profile-name, .profile-layout h2 { font-size: 24px }
+  .profile-layout .identity h2 { font-size: 14px }
+  .friend-tabs, .friend-list li { gap: 4px }
+  .friend-list { min-height: 102px }
+  .friend-list li { min-height: 34px }
+  .friend-tabs button, .friend-list button { font-size: 12px }
+  .friends .btn { font-size: 14px; min-height: 36px; padding-inline: 10px }
+  .friends form input { font-size: 16px; padding: 5px 8px }
+}
+@media (max-width: 700px) and (min-height: 501px) {
+  .profile-layout { width: min(92vw, 420px); grid-template-columns: minmax(0, 1fr) }
+  .identity .profile-stats { gap: 5px }
+  .identity .profile-stats p { padding: 4px; font-size: 12px }
+}
+@media (max-width: 700px) and (max-height: 640px), (max-height: 500px) {
+  .profile-layout .panel { gap: 4px; padding: 8px }
+  .profile-layout .identity h2 { display: none }
+  .profile-layout .profile-name { font-size: 20px }
+  .profile-layout .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px }
+  .profile-layout .profile-stats p { font-size: 11px; padding-block: 3px }
+  .profile-layout .profile-stats strong { font-size: 19px }
+}
+@media (max-height: 500px) {
+  .profile-page { grid-template-rows: 48px minmax(0, 1fr) }
+  .profile-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) }
+  .friend-list { min-height: 93px }
+  .friend-list li { min-height: 31px }
+}

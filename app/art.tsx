@@ -1,4 +1,5 @@
 const icons = {
+  refresh: <path d="M20 9a8.5 8.5 0 1 0 0 6m0-12v6h-6"/>,
   trophy: <path d="M6 4h12v4c0 5-3 8-6 8s-6-3-6-8V4ZM6 6H2c0 5 2 7 6 7m10-7h4c0 5-2 7-6 7m-4 3v5m-4 0h8" fill="#ffd34e"/>,
   link: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>,
   crown: <path d="M4.5 17 2 6l6 4 4-7 4 7 6-4-2.5 11Z M6 21h12" fill="#ffd34e"/>,

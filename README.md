@@ -22,9 +22,17 @@ After the round, select any word in **All words** to see its path. Previews, sco
 4. Each player tied for the highest positive score earns a trophy if at least two players finish. Wins carry across rematches until you leave the room or lose your seat.
 5. Choose **Next round** to play again or **Lobby** to invite more players. The link stays the same. Anyone trying to join during play can wait for the next opening between rounds.
 
-| Room settings and ready checks | Round results | Lifetime stats |
+| Room settings and ready checks | Round results | Profile and friends |
 | --- | --- | --- |
-| ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Google profile with points, words, rounds and wins](screenshots/profile.png) |
+| ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Profile with lifetime stats and a friends list](screenshots/profile.png) |
+
+## Add friends
+
+Sign in and open [Profile](https://playwordbuzz.vercel.app/profile). Share your 10-character friend code with someone you know, or enter theirs and choose **Add friend**. The recipient can accept or decline under **Requests**. Use **Sent** to cancel a pending request. The refresh button checks for changes.
+
+Friend requests and lists show your Google display name. Your lifetime stats stay private. To play together, share a room link or four-letter room code.
+
+Between rounds, inactive tabs pause room updates after two minutes. Select **Resume** to reconnect. If your seat has expired, the room code is filled in for you.
 
 ## Run locally
 
