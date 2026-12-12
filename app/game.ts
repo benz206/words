@@ -53,6 +53,17 @@ export function wordProblem(word: string, found: string[], dictionary?: Readonly
   if (dictionary && !dictionary.has(word)) return "Not a word"
 }
 
+export function previewScore(game: GameView, pending: string[]): GameView {
+  const additions = pending.filter(word => !game.found.includes(word))
+  if (!additions.length) return game
+  const points = additions.reduce((sum, word) => sum + scoreWord(word), 0)
+  const players = game.players.map(player => {
+    if (player.id !== game.youId) return player
+    return { ...player, score: player.score + points, wordCount: player.wordCount + additions.length }
+  })
+  return { ...game, players, found: [...game.found, ...additions] }
+}
+
 export function scoreWord(word: string): number {
   if (word.length < 3) return 0;
   if (word.length === 3) return 100;

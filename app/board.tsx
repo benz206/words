@@ -22,39 +22,49 @@ type BoardProps = {
   add?: (index: number) => void
   finish?: () => void
   reset?: () => void
-  feedback?: "ready" | "accepted" | "rejected"
+  feedback?: "ready" | "accepted" | "rejected" | "repeat"
 }
 
 type Point = { x: number; y: number }
 
-export function crossedTiles(from: Point, to: Point, size = 4) {
-  const dx = to.x - from.x
-  const dy = to.y - from.y
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 5))
+export function crossedTiles(from: Point, to: Point, size = 4, via: Point[] = []) {
   const tiles: number[] = []
-  for (let i = 1; i <= steps; i++) {
-    const x = from.x + dx * i / steps
-    const y = from.y + dy * i / steps
-    if (x < 0 || y < 0 || x >= size || y >= size) continue
-    if (Math.hypot(x % 1 - 0.5, y % 1 - 0.5) >= 0.46) continue
-    const index = Math.floor(y) * size + Math.floor(x)
-    if (index !== tiles.at(-1)) tiles.push(index)
+  for (const sample of [...via, to]) {
+    const dx = sample.x - from.x
+    const dy = sample.y - from.y
+    const steps = Math.ceil(Math.hypot(dx, dy) * 5)
+    for (let i = 1; i <= steps; i++) {
+      const x = from.x + dx * i / steps
+      const y = from.y + dy * i / steps
+      if (x < 0 || y < 0 || x >= size || y >= size) continue
+      if (Math.hypot(x % 1 - 0.5, y % 1 - 0.5) >= 0.46) continue
+      const index = Math.floor(y) * size + Math.floor(x)
+      if (index !== tiles.at(-1)) tiles.push(index)
+    }
+    from = sample
   }
   return tiles
 }
 
 export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
   const size = Math.sqrt(letters.length)
-  const pointer = useRef<number | null>(null)
-  const previous = useRef<Point | null>(null)
+  const pointer = useRef<{ id: number; rect: DOMRect; previous: Point } | null>(null)
+  function boardPoint(event: { clientX: number; clientY: number }, rect: DOMRect) {
+    return { x: (event.clientX - rect.left) / rect.width * size, y: (event.clientY - rect.top) / rect.height * size }
+  }
   function trace(event: PointerEvent<HTMLDivElement>) {
-    if (pointer.current !== event.pointerId) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = (event.clientX - rect.left) / rect.width * size
-    const y = (event.clientY - rect.top) / rect.height * size
-    const point = { x, y }
-    for (const index of crossedTiles(previous.current ?? point, point, size)) add?.(index)
-    previous.current = point
+    const active = pointer.current
+    if (active?.id !== event.pointerId) return
+    const point = boardPoint(event, active.rect)
+    const samples = event.nativeEvent.getCoalescedEvents?.() ?? []
+    const via = samples.map(sample => boardPoint(sample, active.rect))
+    for (const index of crossedTiles(active.previous, point, size, via)) add?.(index)
+    active.previous = point
+  }
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    if (pointer.current?.id !== event.pointerId) return
+    pointer.current = null
+    reset?.()
   }
 
   const points = path.map(cell => `${cell % size * 100 + 50},${Math.floor(cell / size) * 100 + 50}`).join(" ")
@@ -62,25 +72,26 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
   return <div className="board" data-size={size} data-feedback={feedback}>
     <div className="tiles"
       onPointerDown={event => {
-        if (!add || event.button !== 0 || !event.isPrimary) return
+        if (!add || pointer.current || event.button !== 0 || !event.isPrimary) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        pointer.current = { id: event.pointerId, rect, previous: boardPoint(event, rect) }
         event.currentTarget.setPointerCapture(event.pointerId)
-        pointer.current = event.pointerId
-        previous.current = null
         reset?.()
-        trace(event)
+        if (event.target instanceof Element) {
+          const tile = event.target.closest<HTMLElement>("[data-tile]")
+          if (tile) add(Number(tile.dataset.tile))
+        }
       }}
       onPointerMove={trace}
       onPointerUp={event => {
-        if (event.pointerId !== pointer.current) return
+        if (event.pointerId !== pointer.current?.id) return
         trace(event)
         pointer.current = null
         finish?.()
       }}
-      onLostPointerCapture={() => {
-        if (pointer.current !== null) reset?.()
-        pointer.current = null
-      }}>
-      {letters.map((letter, i) => <div key={i} className={path.includes(i) ? "tile selected" : "tile"}>
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}>
+      {letters.map((letter, i) => <div key={i} data-tile={i} className={path.includes(i) ? "tile selected" : "tile"}>
         <span>{letter}</span>
       </div>)}
       <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
@@ -94,17 +105,20 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
 export type Verdict = { feedback: "accepted" } | { feedback: "rejected"; reason: string }
 
 export function useTrace({ board: letters, found, size }: GameView, dictionary: ReadonlySet<string> | undefined,
-  submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void) {
+  submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void, score: (length: number) => void) {
   const current = useRef<number[]>([])
   const [path, setPath] = useState<number[]>([])
-  const [pending, setPending] = useState<{ word: string; path: number[] }[]>([])
-  const [verdict, setVerdict] = useState<Verdict>()
+  const [pending, setPending] = useState<string[]>([])
+  const [verdict, setVerdict] = useState<Verdict & { word: string }>()
+  const clearPath = useRef(0)
   const timeout = useRef(0)
   useEffect(() => () => {
     current.current = []
+    window.clearTimeout(clearPath.current)
     window.clearTimeout(timeout.current)
   }, [])
   function reset() {
+    window.clearTimeout(clearPath.current)
     window.clearTimeout(timeout.current)
     setVerdict(undefined)
     update([])
@@ -125,34 +139,49 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
   function spelling(route: number[]) {
     return route.map(index => letters[index]).join("")
   }
-  function problem(word: string, route: number[]) {
-    if (pending.some(entry => entry.word === word && entry.path !== route)) return "Already submitted"
+  function problem(word: string) {
+    if (pending.includes(word)) return "Already submitted"
     return wordProblem(word, found, dictionary)
+  }
+  function show(result: Verdict) {
+    window.clearTimeout(clearPath.current)
+    window.clearTimeout(timeout.current)
+    setVerdict({ ...result, word: spelling(current.current) })
+    if (result.feedback === "rejected") miss()
+    clearPath.current = window.setTimeout(() => setPath([]), result.feedback === "accepted" ? 120 : 180)
+    timeout.current = window.setTimeout(() => setVerdict(undefined), result.feedback === "accepted" ? 440 : 380)
+  }
+  function reward(word: string) {
+    score(word.length)
+    navigator.vibrate?.(15)
   }
   async function finish() {
     const completed = current.current
     if (!completed.length) return
     const word = spelling(completed)
-    const reason = problem(word, completed)
-    let result: Verdict | void
-    if (reason) {
-      result = { feedback: "rejected", reason }
-    } else {
-      setPending(entries => [...entries, { word, path: completed }])
-      result = await submit(completed)
-      setPending(entries => entries.filter(entry => entry.path !== completed))
-      if (result?.feedback === "accepted") navigator.vibrate?.(15)
-    }
+    if (completed.length === 1) return reset()
+    const reason = problem(word)
+    if (reason) return show({ feedback: "rejected", reason })
+    setPending(entries => [...entries, word])
+    if (dictionary) {
+      show({ feedback: "accepted" })
+      reward(word)
+    } else setPath([])
+    const result = await submit(completed)
+    setPending(entries => entries.filter(entry => entry !== word))
     if (current.current !== completed) return
     if (!result) return reset()
-    const rejected = result.feedback === "rejected"
-    if (rejected) miss()
-    setVerdict(result)
-    timeout.current = window.setTimeout(reset, rejected ? 650 : 320)
+    if (result.feedback === "accepted" && !dictionary) reward(word)
+    if (!dictionary || result.feedback === "rejected") show(result)
   }
-  const trace = spelling(path)
-  const ready = dictionary && !problem(trace, path)
-  const feedback: BoardProps["feedback"] = verdict?.feedback ?? (ready ? "ready" : undefined)
+  const trace = verdict?.word ?? spelling(path)
+  let feedback: BoardProps["feedback"] = verdict?.feedback
+  if (!verdict && path.length) {
+    if (found.includes(trace) || pending.includes(trace)) feedback = "repeat"
+    else if (dictionary && !problem(trace)) feedback = "ready"
+  }
   const rejection = verdict?.feedback === "rejected" ? verdict.reason : ""
-  return { letters, path, add, finish, reset, trace, feedback, rejection }
+  const earned = feedback === "ready" || feedback === "accepted"
+  return { letters, path, add, finish, reset, trace, feedback: path.length ? feedback : undefined,
+    rejection, pending: pending.filter(word => dictionary?.has(word)), earned }
 }

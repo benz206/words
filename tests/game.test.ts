@@ -3,7 +3,7 @@ import { spyOn, test } from "bun:test";
 import { crossedTiles } from "../app/board";
 import { finishRound, GameStore, solveBoard } from "../app/api/game/engine.ts";
 import { Rooms, type Room, type Round } from "../app/api/game/store.ts";
-import { scoreWord, wordProblem, type Session } from "../app/game.ts";
+import { previewScore, scoreWord, wordProblem, type Session } from "../app/game.ts";
 
 async function enter(store: GameStore, action: "solo" | "create" | "join", name: string, code?: string) {
   const reply = await store.dispatch({ action, name, code }, 0);
@@ -39,6 +39,33 @@ test("fast swipes include intermediate letters and skip corners on diagonals", (
   assert.deepEqual(crossedTiles({ x: 3.5, y: 3.5 }, start), [15, 10, 5, 0]);
   assert.deepEqual(crossedTiles(start, { x: 2.5, y: 2.5 }, 3), [0, 4, 8]);
   assert.deepEqual(crossedTiles({ x: 4.5, y: 4.5 }, start, 5), [24, 18, 12, 6, 0]);
+});
+
+test("a fast swipe follows its sampled turns and backtracks in order", () => {
+  const start = { x: 0.5, y: 0.5 };
+  const bend = { x: 2.5, y: 0.5 };
+  const end = { x: 2.5, y: 2.5 };
+  assert.deepEqual(crossedTiles(start, end, 4, [bend, end]), [0, 1, 2, 6, 10]);
+  assert.deepEqual(crossedTiles(start, start, 4, [bend]), [0, 1, 2, 1, 0]);
+});
+
+test("rapid submissions preview once and reconcile independently with server scores", async () => {
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const { game } = await enter(store, "join", "Leo", host.session.code);
+  const first = previewScore(game, ["CAT", "CATS"]);
+  assert.deepEqual(first.players.map(p => [p.score, p.wordCount]), [[0, 0], [500, 2]]);
+  assert.deepEqual(game.found, []);
+  const confirmed = previewScore(game, ["CAT"]);
+  const next = previewScore(confirmed, ["CAT", "CATS"]);
+  assert.deepEqual(next.found, ["CAT", "CATS"]);
+  assert.equal(next.players[1].score, 500);
+  assert.equal(previewScore(confirmed, []).players[1].score, 100);
+});
+
+test("lifting without moving cannot pick up a letter from the tile margin", () => {
+  const margin = { x: 0.045, y: 0.5 };
+  assert.deepEqual(crossedTiles(margin, margin), []);
 });
 
 test("short international words and original entries both appear in solutions", () => {

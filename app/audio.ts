@@ -136,7 +136,7 @@ export function useGameAudio(playing: boolean) {
     if (length >= 9) notes.push(83)
     const now = ctx.currentTime
     notes.forEach((note, index) => {
-      pluck(ctx, ctx.destination, now + index * 0.067, note, 0.078, 0.33)
+      pluck(ctx, ctx.destination, now + index * 0.035, note, 0.07, 0.18)
     })
   }
 

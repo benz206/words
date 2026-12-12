@@ -107,7 +107,7 @@
   font-weight: 650;
 }
 
-.round-view:not(.round-results) .tile.selected { margin: 2.5% }
+.round-view:not(.round-results) .tile.selected { margin: 3.5% }
 
 .round-view:not(.round-results) .round-trace {
   height: 34px;
@@ -117,12 +117,29 @@
   line-height: 1.1;
 }
 
-.round-view .board:is([data-feedback=ready], [data-feedback=accepted]) {
+.round-view .board[data-feedback=ready] {
   --selected: #a7f594;
   border-color: #4caf58;
 }
 
 .round-view .tiles svg { opacity: .75 }
+
+.round-view .board[data-feedback=accepted] {
+  --selected: var(--tile);
+  border-color: #4caf58;
+}
+
+.round-view:not(.round-results) .board[data-feedback=accepted] .tile { margin: 5% }
+
+.round-trace .spelling {
+  background: var(--paper);
+  padding: 4px 10px;
+  border-radius: 8px;
+  box-shadow: 0 2px var(--rim);
+}
+
+.round-view .board[data-feedback=repeat] { --selected: #ffe486 }
+.round-trace .spelling[data-repeat=true] { background: #ffe486 }
 
 .round-trace .earned {
   border-radius: 10px;
@@ -225,9 +242,8 @@
   to { transform: scale(1) }
 }
 
-@keyframes flash-line {
-  0%, 100% { opacity: 1 }
-  45% { opacity: .48 }
+@keyframes release-line {
+  to { opacity: 0 }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -236,7 +252,8 @@
   [data-intro=true] > .board .tile:nth-child(4n+2) { animation-delay: 16ms }
   [data-intro=true] > .board .tile:nth-child(4n+3) { animation-delay: 32ms }
   [data-intro=true] > .board .tile:nth-child(4n) { animation-delay: 48ms }
-  .board[data-feedback=rejected] polyline { animation: flash-line 250ms ease-out }
+  .board[data-feedback=accepted] .tiles svg { animation: release-line 120ms ease-out forwards }
+  .board[data-feedback=rejected] .tiles svg { animation: release-line 110ms 70ms ease-out forwards }
   .round-view:not(.round-results) .round-score strong { animation: score-pop 230ms ease-out }
 }
 

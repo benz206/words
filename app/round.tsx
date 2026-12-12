@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { Crown, Icon, Wins } from "./art"
 import { Board, useTrace, type Verdict } from "./board"
-import { roundWinners, scoreWord, type GameView } from "./game"
+import { previewScore, roundWinners, scoreWord, type GameView } from "./game"
 import "./round.css"
 
 type RoundProps = {
@@ -140,18 +140,12 @@ function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, 
   useEffect(() => {
     if (intro && countdown <= 3) cue()
   }, [intro, countdown])
-  const board = useTrace(game, dictionary, path => act("submit", { path }), tick, miss)
+  const { pending, ...board } = useTrace(game, dictionary, path => act("submit", { path }), tick, miss, score)
+  const display = previewScore(game, pending)
   const { trace } = board
-  const [seen, setSeen] = useState(game.found.length)
-  const latest = game.found.length > seen ? game.found.at(-1) : undefined
-  const confirmed = useRef(game.found.length)
-  useEffect(() => {
-    if (latest && game.found.length > confirmed.current) score(latest.length)
-    confirmed.current = game.found.length
-  }, [game.found.length, latest, score])
   const solo = game.mode === "solo"
-  const earned = trace ? (board.feedback === "ready" || board.feedback === "accepted") && trace : latest
-  let caption = trace || "Drag across letters to make a word"
+  const earned = board.earned && trace
+  let caption = display.found.length ? "" : "Drag across letters to make a word"
   if (countdown && solo) caption = "Get ready to play"
   if (countdown && !solo) caption = `Room ${game.code} · ${game.activeCount} ${game.activeCount === 1 ? "player" : "players"}`
   if (!seconds) caption = "Time’s up!"
@@ -165,19 +159,17 @@ function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, 
         <div className="round-trace" aria-live="polite" data-long={trace.length > 14}>
           {seconds > 0 && board.rejection && <span className="rejected">{trace} · {board.rejection}</span>}
           {seconds > 0 && earned && <span className="earned">{earned} (+{scoreWord(earned)})</span>}
-          {(!seconds || (!board.rejection && !earned)) && caption}
+          {seconds > 0 && trace && !board.rejection && !earned && <span className="spelling" data-repeat={board.feedback === "repeat"}>{trace}</span>}
+          {(!seconds || !trace) && caption}
         </div>
         {countdown > 0 ? <div className="countdown" role="status">
           <Board letters={game.board.map(() => "")} path={[]}/>
           <strong key={countdown} data-ready={countdown > 3}>{countdown > 3 ? "Ready" : countdown}</strong>
-        </div> : <Board {...board} add={seconds ? board.add : undefined} reset={() => {
-            setSeen(game.found.length)
-            board.reset()
-          }}/>}
+        </div> : <Board {...board} add={seconds ? board.add : undefined}/>}
       </div>
       <div className="round-sidebar">
-        <Score game={game}/>
-        <RoundPanel game={game}/>
+        <Score game={display}/>
+        <RoundPanel game={display}/>
         {solo && <button type="button" className="btn round-end" disabled={countdown > 0 || !seconds} onClick={() => void act("end")}>End round</button>}
       </div>
     </div>
