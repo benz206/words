@@ -1,6 +1,5 @@
 .env*
 .serena/
 *.tsbuildinfo
-.wrangler/
-.dev.vars*
-worker/
+**/.wrangler/
+**/.dev.vars*
