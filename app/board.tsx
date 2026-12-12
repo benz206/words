@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react"
-import { adjacent } from "./game"
+import { adjacent, wordProblem, type GameView } from "./game"
 
 const preview = "PLAYRUZEBITZNGOS".split("")
 const buzz = [8, 5, 6, 11]
@@ -22,12 +22,12 @@ type BoardProps = {
   add?: (index: number) => void
   finish?: () => void
   reset?: () => void
-  feedback?: "accepted" | "rejected"
+  feedback?: "ready" | "accepted" | "rejected"
 }
 
 type Point = { x: number; y: number }
 
-export function crossedTiles(from: Point, to: Point) {
+export function crossedTiles(from: Point, to: Point, size = 4) {
   const dx = to.x - from.x
   const dy = to.y - from.y
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 5))
@@ -35,36 +35,37 @@ export function crossedTiles(from: Point, to: Point) {
   for (let i = 1; i <= steps; i++) {
     const x = from.x + dx * i / steps
     const y = from.y + dy * i / steps
-    if (x < 0 || y < 0 || x >= 4 || y >= 4) continue
+    if (x < 0 || y < 0 || x >= size || y >= size) continue
     if (Math.hypot(x % 1 - 0.5, y % 1 - 0.5) >= 0.46) continue
-    const index = Math.floor(y) * 4 + Math.floor(x)
+    const index = Math.floor(y) * size + Math.floor(x)
     if (index !== tiles.at(-1)) tiles.push(index)
   }
   return tiles
 }
 
 export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
+  const size = Math.sqrt(letters.length)
   const pointer = useRef<number | null>(null)
   const previous = useRef<Point | null>(null)
   function trace(event: PointerEvent<HTMLDivElement>) {
     if (pointer.current !== event.pointerId) return
     const rect = event.currentTarget.getBoundingClientRect()
-    const x = (event.clientX - rect.left) / rect.width * 4
-    const y = (event.clientY - rect.top) / rect.height * 4
+    const x = (event.clientX - rect.left) / rect.width * size
+    const y = (event.clientY - rect.top) / rect.height * size
     const point = { x, y }
-    for (const index of crossedTiles(previous.current ?? point, point)) add?.(index)
+    for (const index of crossedTiles(previous.current ?? point, point, size)) add?.(index)
     previous.current = point
   }
 
   const segments = path.slice(1).map((to, i) => {
     const from = path[i]
     return <line key={from + "-" + to} pathLength="1"
-      x1={from % 4 * 100 + 50} y1={Math.floor(from / 4) * 100 + 50}
-      x2={to % 4 * 100 + 50} y2={Math.floor(to / 4) * 100 + 50}
+      x1={from % size * 100 + 50} y1={Math.floor(from / size) * 100 + 50}
+      x2={to % size * 100 + 50} y2={Math.floor(to / size) * 100 + 50}
       style={{ animationDelay: add ? "0ms" : i * 36 + "ms" }}/>
   })
 
-  return <div className="board" data-feedback={feedback}>
+  return <div className="board" data-size={size} data-feedback={feedback}>
     <div className="tiles"
       onPointerDown={event => {
         if (!add || event.button !== 0 || !event.isPrimary) return
@@ -88,7 +89,7 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
       {letters.map((letter, i) => <div key={i} className={path.includes(i) ? "tile selected" : "tile"}>
         <span>{letter}</span>
       </div>)}
-      <svg viewBox="0 0 400 400" aria-hidden="true" strokeLinecap="round">
+      <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" strokeLinecap="round">
         {add && <g stroke="#101014" strokeWidth="23">{segments}</g>}
         <g stroke="var(--link)" strokeWidth={add ? 16 : 20}>{segments}</g>
       </svg>
@@ -98,9 +99,11 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
 
 export type Verdict = { feedback: "accepted" } | { feedback: "rejected"; reason: string }
 
-export function useTrace(letters: string[], submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void) {
+export function useTrace({ board: letters, found, size }: GameView, dictionary: ReadonlySet<string> | undefined,
+  submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void) {
   const current = useRef<number[]>([])
   const [path, setPath] = useState<number[]>([])
+  const [pending, setPending] = useState<{ word: string; path: number[] }[]>([])
   const [verdict, setVerdict] = useState<Verdict>()
   const timeout = useRef(0)
   useEffect(() => () => {
@@ -119,16 +122,32 @@ export function useTrace(letters: string[], submit: (path: number[]) => Promise<
   function add(index: number) {
     const route = current.current
     const last = route.at(-1)
-    if (last !== undefined && !adjacent(last, index)) return
+    if (last !== undefined && !adjacent(last, index, size)) return
     if (index === route.at(-2)) update(route.slice(0, -1))
     else if (!route.includes(index)) update([...route, index])
     else return
     tick(current.current.length)
   }
+  function spelling(route: number[]) {
+    return route.map(index => letters[index]).join("")
+  }
+  function problem(word: string, route: number[]) {
+    if (pending.some(entry => entry.word === word && entry.path !== route)) return "Already submitted"
+    return wordProblem(word, found, dictionary)
+  }
   async function finish() {
     const completed = current.current
     if (!completed.length) return
-    const result = await submit(completed)
+    const word = spelling(completed)
+    const reason = problem(word, completed)
+    let result: Verdict | void
+    if (reason) {
+      result = { feedback: "rejected", reason }
+    } else {
+      setPending(entries => [...entries, { word, path: completed }])
+      result = await submit(completed)
+      setPending(entries => entries.filter(entry => entry.path !== completed))
+    }
     if (current.current !== completed) return
     if (!result) return reset()
     const rejected = result.feedback === "rejected"
@@ -136,6 +155,9 @@ export function useTrace(letters: string[], submit: (path: number[]) => Promise<
     setVerdict(result)
     timeout.current = window.setTimeout(reset, rejected ? 650 : 320)
   }
+  const trace = spelling(path)
+  const ready = dictionary && !problem(trace, path)
+  const feedback: BoardProps["feedback"] = verdict?.feedback ?? (ready ? "ready" : undefined)
   const rejection = verdict?.feedback === "rejected" ? verdict.reason : ""
-  return { letters, path, add, finish, reset, feedback: verdict?.feedback, rejection }
+  return { letters, path, add, finish, reset, trace, feedback, rejection }
 }

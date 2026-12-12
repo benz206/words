@@ -4,6 +4,7 @@ import type { GameView, PlayerView } from "../../game.ts";
 export type Player = PlayerView & {
   token: string;
   userId?: string;
+  ready: boolean;
   found: string[];
   lastSeen: number;
 };
@@ -16,6 +17,9 @@ export type Room = {
   code: string;
   version: string;
   revision: number;
+  settingsRevision: number;
+  size: number;
+  duration: number;
   mode: GameView["mode"];
   hostId: string;
   players: Player[];
@@ -23,7 +27,7 @@ export type Room = {
   round: Round | null;
 };
 
-export type Credit = { userId: string; points: number };
+export type Credit = { userId: string; stats: { points: number; words: 1 } | { rounds: 1; wins: number } };
 
 const lifetimeSeconds = 2 * 60 * 60;
 
@@ -35,9 +39,11 @@ if ARGV[2] == "" then
 else
   redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
 end
-if KEYS[2] then
-  redis.call("HINCRBY", KEYS[2], "points", ARGV[4])
-  redis.call("HINCRBY", KEYS[2], "words", 1)
+for i = 2, #KEYS do
+  local stats = cjson.decode(ARGV[i + 2])
+  for field, increment in pairs(stats) do
+    redis.call("HINCRBY", KEYS[i], field, increment)
+  end
 end
 return 1`;
 
@@ -70,12 +76,11 @@ export class Rooms {
     return true;
   }
 
-  async update(room: Room, previous: string, now: number, credit?: Credit) {
+  async update(room: Room, previous: string, now: number, credits: Credit[]) {
     if (this.redis) {
-      const keys = [`wordbuzz:room:${room.code}`];
-      if (credit) keys.push(`wordbuzz:profile:${credit.userId}`);
+      const keys = [`wordbuzz:room:${room.code}`, ...credits.map(credit => `wordbuzz:profile:${credit.userId}`)];
       const result = await this.redis.eval(updateRoom, keys, [
-        previous, room.players.length ? room : "", lifetimeSeconds, credit?.points ?? 0,
+        previous, room.players.length ? room : "", lifetimeSeconds, ...credits.map(credit => credit.stats),
       ]);
       return result === 1;
     }

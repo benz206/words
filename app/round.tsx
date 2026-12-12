@@ -1,24 +1,23 @@
 "use client"
 
 import { useEffect, useEffectEvent, useRef, useState } from "react"
-import { Crown, Icon } from "./art"
+import { Crown, Icon, Wins } from "./art"
 import { Board, useTrace, type Verdict } from "./board"
-import { roundDurationMs, scoreWord, type GameView } from "./game"
+import { roundWinners, scoreWord, type GameView } from "./game"
 import "./round.css"
 
 type RoundProps = {
   game: GameView
+  dictionary?: ReadonlySet<string>
   act: (action: "submit" | "end" | "rematch", fields?: { path: number[] }) => Promise<Verdict | void>
   busy: boolean
   lobby: () => void
+  ready: (ready: boolean) => void
   tick: (step: number) => void
   score: (length: number) => void
   miss: () => void
   leave: () => void
 }
-
-const roundSeconds = roundDurationMs / 1000
-const coveredTiles = Array<string>(16).fill("")
 
 function useSeconds(game: GameView) {
   const duration = Math.max(0, (game.endsAt ?? game.serverNow) - game.serverNow)
@@ -63,17 +62,19 @@ function Pager({ page, pages, change }: { page: number; pages: number; change: (
 function Rankings({ game }: { game: GameView }) {
   const [page, setPage] = useState(0)
   const players = [...game.players].sort((left, right) => right.score - left.score)
+  const winners = game.phase === "results" ? roundWinners(players) : []
   const pages = Math.ceil(players.length / 3)
   const current = Math.min(page, Math.max(0, pages - 1))
   return <>
     <ol className="round-ranks">
       {players.slice(current * 3, current * 3 + 3).map(player => <li key={player.id}>
-        <span className="round-place">{players.findIndex(item => item.score === player.score) + 1}</span>
+        <span className="round-place" data-winner={winners.includes(player)}>{players.findIndex(item => item.score === player.score) + 1}</span>
         <span className="round-player" title={player.name}>
           {player.id === game.hostId && <Crown/>}
           <bdi className="truncate">{player.name}</bdi>
           {player.id === game.youId && <small>(you)</small>}
         </span>
+        <Wins count={player.wins}/>
         <small>{player.wordCount} {player.wordCount === 1 ? "word" : "words"}</small>
         <strong>{player.score.toLocaleString("en-US")} <small>pts</small></strong>
       </li>)}
@@ -130,16 +131,17 @@ function Score({ game }: { game: GameView }) {
   </div>
 }
 
-function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "act" | "tick" | "score" | "miss">) {
+function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, "game" | "dictionary" | "act" | "tick" | "score" | "miss">) {
   const seconds = useSeconds(game)
+  const roundSeconds = game.duration
   const countdown = Math.max(0, seconds - roundSeconds)
   const [intro] = useState(countdown > 0)
   const cue = useEffectEvent(() => tick(countdown === 0 ? 6 : 4 - countdown))
   useEffect(() => {
     if (intro && countdown <= 3) cue()
   }, [intro, countdown])
-  const board = useTrace(game.board, path => act("submit", { path }), tick, miss)
-  const trace = board.path.map(index => game.board[index]).join("")
+  const board = useTrace(game, dictionary, path => act("submit", { path }), tick, miss)
+  const { trace } = board
   const [seen, setSeen] = useState(game.found.length)
   const latest = game.found.length > seen ? game.found.at(-1) : undefined
   const confirmed = useRef(game.found.length)
@@ -148,7 +150,7 @@ function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "ac
     confirmed.current = game.found.length
   }, [game.found.length, latest, score])
   const solo = game.mode === "solo"
-  const earned = trace ? board.feedback === "accepted" && trace : latest
+  const earned = trace ? (board.feedback === "ready" || board.feedback === "accepted") && trace : latest
   let caption = trace || "Drag across letters to make a word"
   if (countdown && solo) caption = "Get ready to play"
   if (countdown && !solo) caption = `Room ${game.code} · ${game.activeCount} ${game.activeCount === 1 ? "player" : "players"}`
@@ -161,7 +163,7 @@ function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "ac
     <div className="round-layout">
       <div className="round-board-column" data-intro={intro && seconds === roundSeconds}>
         {countdown > 0 ? <div className="countdown" role="status">
-          <Board letters={coveredTiles} path={[]}/>
+          <Board letters={game.board.map(() => "")} path={[]}/>
           <strong key={countdown} data-ready={countdown > 3}>{countdown > 3 ? "Ready" : countdown}</strong>
         </div> : <Board {...board} add={seconds ? board.add : undefined} reset={() => {
             setSeen(game.found.length)
@@ -182,13 +184,29 @@ function Playing({ game, act, tick, score, miss }: Pick<RoundProps, "game" | "ac
   </section>
 }
 
-function Results({ game, act, leave, lobby, busy }: Pick<RoundProps, "game" | "act" | "leave" | "lobby" | "busy">) {
+function resultTitle(game: GameView) {
+  if (game.mode === "solo") return "Round complete!"
+  const winners = roundWinners(game.players)
+  if (!winners.length) return `Round ${game.round} complete!`
+  if (winners.length > 1) return `Round ${game.round} tied!`
+  if (winners[0].id === game.youId) return `You won round ${game.round}!`
+  return <><bdi className="truncate">{winners[0].name}</bdi> won round {game.round}!</>
+}
+
+export function ReadyButton({ game, ready, busy }: Pick<RoundProps, "game" | "ready" | "busy">) {
+  const checked = game.roster.some(player => player.id === game.youId && player.ready)
+  return <button type="button" className="btn ready" aria-pressed={checked} disabled={busy} onClick={() => ready(!checked)}>
+    {checked && <Icon name="check"/>}Ready
+  </button>
+}
+
+function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "game" | "act" | "leave" | "lobby" | "busy" | "ready">) {
   const [word, select] = useState(game.solutions[0]?.word)
   const solution = game.solutions.find(item => item.word === word)
   const host = game.youId === game.hostId
   const multi = game.mode === "multi"
   return <section className="round-view round-results">
-    <header className="round-heading"><h1>{multi ? `Round ${game.round} complete!` : "Round complete!"}</h1></header>
+    <header className="round-heading"><h1>{resultTitle(game)}</h1></header>
     <div className="round-layout">
       <div className="round-board-column">
         <Board letters={game.board} path={solution?.path ?? []}/>
@@ -197,10 +215,14 @@ function Results({ game, act, leave, lobby, busy }: Pick<RoundProps, "game" | "a
       <div className="round-sidebar">
         <Score game={game}/>
         <RoundPanel game={game} select={select} selected={word}/>
+        {multi && <p className="next-settings" role="status">
+          Next · {game.size}×{game.size} · {game.duration}s
+          {game.roster.length > 1 && <> · {game.roster.filter(player => player.ready).length}/{game.roster.length - 1} ready</>}
+        </p>}
         <div className="round-actions">
           {host ? <button type="button" className="btn primary" disabled={busy} onClick={() => void act("rematch")}>
             <Icon name="play"/>{multi ? "Next round" : "Play again"}
-          </button> : <span role="status">Waiting for the leader…</span>}
+          </button> : <ReadyButton game={game} busy={busy} ready={ready}/>}
           <button type="button" className="btn" onClick={multi ? lobby : leave}>{multi ? "Lobby" : "Home"}</button>
         </div>
       </div>
@@ -208,7 +230,7 @@ function Results({ game, act, leave, lobby, busy }: Pick<RoundProps, "game" | "a
   </section>
 }
 
-export function Round({ game, act, tick, score, leave, lobby, busy, miss }: RoundProps) {
-  if (game.phase === "results") return <Results game={game} act={act} leave={leave} lobby={lobby} busy={busy}/>
-  return <Playing game={game} act={act} tick={tick} score={score} miss={miss}/>
+export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, ready }: RoundProps) {
+  if (game.phase === "results") return <Results game={game} act={act} leave={leave} lobby={lobby} busy={busy} ready={ready}/>
+  return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss}/>
 }

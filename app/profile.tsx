@@ -1,7 +1,8 @@
 import Script from "next/script"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { Icon } from "./art"
 
-type Profile = { name: string; points: number; words: number }
+type Profile = { name: string; points: number; words: number; rounds: number; wins: number }
 type Account =
   | { clientId: null; profile: null }
   | { clientId: string; nonce: string; profile: null }
@@ -14,6 +15,31 @@ declare global {
       renderButton(container: HTMLElement, options: { type: "standard"; shape: "pill" }): void
     } } }
   }
+}
+
+export function AccountButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const [profile, setProfile] = useState<Profile | null>(null)
+  useEffect(() => {
+    if (open) return
+    const controller = new AbortController()
+    async function checkSession() {
+      try {
+        const response = await fetch("/api/auth?session=1", { signal: controller.signal })
+        const data: { profile: Profile | null } | { error: string } = await response.json()
+        if ("error" in data) throw new Error(data.error)
+        setProfile(data.profile)
+      } catch (error) {
+        if (!controller.signal.aborted) console.warn("Couldn’t check your session.", error)
+      }
+    }
+    void checkSession()
+    return () => controller.abort()
+  }, [open])
+
+  return <button className="utility account" onClick={onClick} aria-haspopup="dialog"
+    title={profile ? `${profile.name} · Lifetime stats` : "Sign in with Google"}>
+    {profile ? <><span className="avatar">{Array.from(profile.name)[0]}</span>Profile</> : <><Icon name="person"/>Sign in</>}
+  </button>
 }
 
 export function ProfilePanel({ onName }: { onName: (name: string) => void }) {
@@ -50,17 +76,22 @@ export function ProfilePanel({ onName }: { onName: (name: string) => void }) {
   if (error) return <p role="alert">{error}</p>
   if (!account) return <p>Loading profile…</p>
   if (!account.clientId) return <p>Google sign-in isn’t configured. You can still play as a guest.</p>
-  if (account.profile) return <>
-    <h3 className="break-words text-2xl font-black">{account.profile.name}</h3>
-    <div className="profile-stats">
-      <p><strong>{account.profile.points.toLocaleString("en-US")}</strong>Total points</p>
-      <p><strong>{account.profile.words.toLocaleString("en-US")}</strong>Words found</p>
-    </div>
-    <button className="btn" onClick={() => void update("DELETE")}>Sign out</button>
-  </>
+  if (account.profile) {
+    const { name, points, words, rounds, wins } = account.profile
+    return <>
+      <div className="profile-name"><span className="avatar">{Array.from(name)[0]}</span><bdi className="truncate">{name}</bdi></div>
+      <div className="profile-stats">
+        <p><strong>{points.toLocaleString("en-US")}</strong>Points</p>
+        <p><strong>{words.toLocaleString("en-US")}</strong>Words found</p>
+        <p><strong>{rounds.toLocaleString("en-US")}</strong>Rounds finished</p>
+        <p><strong>{wins.toLocaleString("en-US")}</strong>Multiplayer wins</p>
+      </div>
+      <button className="btn" onClick={() => void update("DELETE")}>Sign out</button>
+    </>
+  }
 
   return <>
-    <p>Sign in to save your points and word count across solo and multiplayer games.</p>
+    <p>Sign in with Google to save your lifetime points, words, rounds, and multiplayer wins across devices.</p>
     <div className="flex justify-center" ref={button}/>
     <Script src="https://accounts.google.com/gsi/client"
       onError={() => setError("Google sign-in couldn’t load.")}

@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Redis } from "@upstash/redis";
-import { adjacent, roundDurationMs, scoreWord, wordFiles, type GameView, type PlayerView, type Session, type Solution } from "../../game.ts";
+import { adjacent, boardSizes, roundDurations, roundWinners, scoreWord, wordFiles, type GameView, type PlayerView, type Session, type Solution } from "../../game.ts";
 import { Rooms, type Credit, type Player, type Room, type Round } from "./store.ts";
 
 type Reply = { game: GameView; session?: Session } | { ok: true };
@@ -18,32 +18,38 @@ export class GameError extends Error {
   }
 }
 
-const neighbors = Array.from({ length: 16 }, (_, cell) =>
-  Array.from({ length: 16 }, (_, other) => other).filter((other) => adjacent(cell, other)),
-);
+const defaultSettings = { size: 4, duration: 90, settingsRevision: 0 };
 
-let dictionary: { words: Set<string>; prefixes: Set<string> } | undefined;
+let dictionary: Set<string> | undefined;
+let solverPrefixes: Set<string> | undefined;
 
 function loadDictionary() {
   if (dictionary) return dictionary;
-  const words = new Set<string>();
-  const prefixes = new Set<string>();
   const source = wordFiles.map(file => readFileSync(join(process.cwd(), "public", file), "utf8")).join("\n");
-  for (const word of source.toUpperCase().split(/\s+/)) {
-    if (word.length < 3 || word.length > 16) continue;
-    words.add(word);
+  dictionary = new Set(source.toUpperCase().split(/\s+/).filter(word => word.length >= 3 && word.length <= 25));
+  return dictionary;
+}
+
+function loadPrefixes(words: Set<string>) {
+  if (solverPrefixes) return solverPrefixes;
+  const prefixes = new Set<string>();
+  for (const word of words) {
     for (let length = 1; length < word.length; length++) {
       prefixes.add(word.slice(0, length));
     }
   }
-  dictionary = { words, prefixes };
-  return dictionary;
+  solverPrefixes = prefixes;
+  return prefixes;
 }
 
 export function solveBoard(board: string[]): Solution[] {
-  const { words, prefixes } = loadDictionary();
+  const words = loadDictionary();
+  const prefixes = loadPrefixes(words);
   const paths = new Map<string, number[]>();
   const path: number[] = [];
+  const size = Math.sqrt(board.length);
+  const cells = board.map((_, cell) => cell);
+  const neighbors = cells.map(cell => cells.filter(other => adjacent(cell, other, size)));
 
   function visit(cell: number, prefix: string, used: number) {
     const word = prefix + board[cell];
@@ -58,7 +64,7 @@ export function solveBoard(board: string[]): Solution[] {
     path.pop();
   }
 
-  for (let cell = 0; cell < 16; cell++) visit(cell, "", 0);
+  for (const cell of cells) visit(cell, "", 0);
   return Array.from(paths, ([word, path]) => ({ word, path })).sort(
     (a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word),
   );
@@ -70,41 +76,56 @@ const dice = [
 ];
 
 function startRound(room: Room, now: number) {
+  const cells = room.size ** 2;
+  const pool = cells > dice.length ? [...dice, ...dice] : dice;
+  const minSolutions = room.size === 3 ? 12 : 65;
   let board: string[];
   let solutions: Solution[];
   let attempts = 0;
   do {
-    board = dice.map((die) => die[randomInt(die.length)]);
+    board = pool.map((die) => die[randomInt(die.length)]);
     for (let i = board.length - 1; i > 0; i--) {
       const j = randomInt(i + 1);
       [board[i], board[j]] = [board[j], board[i]];
     }
+    board.length = cells;
     solutions = solveBoard(board);
     attempts++;
-  } while (solutions.length < 65 && attempts < 12);
-  if (solutions.length < 65) {
-    board = Array.from("STARELINODESATRE");
+  } while (solutions.length < minSolutions && attempts < 12);
+  if (solutions.length < minSolutions) {
+    board = Array.from("STARELINODESATRE".repeat(2).slice(0, cells));
   }
   for (const player of room.players) {
     player.found = [];
     player.score = 0;
     player.wordCount = 0;
+    player.ready = false;
   }
   room.number++;
   const countdownMs = room.mode === "multi" ? 4_000 : 3_000;
-  room.round = { phase: "playing", board, endsAt: now + countdownMs + roundDurationMs };
+  room.round = { phase: "playing", board, endsAt: now + countdownMs + room.duration * 1000 };
 }
 
 function scores(room: Room): PlayerView[] {
-  return room.players.map(({ id, name, score, wordCount }) => ({ id, name, score, wordCount }));
+  return room.players.map(({ id, name, score, wordCount, wins }) => ({ id, name, score, wordCount, wins }));
 }
 
-function finishRound(room: Room, round: Round) {
+export function finishRound(room: Room, round: Extract<Round, { phase: "playing" }>): Credit[] {
+  const winners = new Set(room.mode === "multi" ? roundWinners(room.players) : []);
+  const accounts = new Map<string, boolean>();
+  for (const player of room.players) {
+    const won = winners.has(player);
+    if (won) player.wins++;
+    if (player.userId !== undefined) {
+      accounts.set(player.userId, won || accounts.get(player.userId) === true);
+    }
+  }
   room.round = { ...round, phase: "results", standings: scores(room) };
+  return Array.from(accounts, ([userId, won]) => ({ userId, stats: { rounds: 1, wins: Number(won) } }));
 }
 
-function isCountingDown(round: Round | null, now: number) {
-  return round?.phase === "playing" && now < round.endsAt - roundDurationMs;
+function isCountingDown(room: Room, now: number) {
+  return room.round?.phase === "playing" && now < room.round.endsAt - room.duration * 1000;
 }
 
 function view(room: Room, player: Player, now: number, hasResults = false): GameView {
@@ -112,13 +133,16 @@ function view(room: Room, player: Player, now: number, hasResults = false): Game
   return {
     code: room.code,
     revision: room.revision,
+    settingsRevision: room.settingsRevision,
+    size: room.size,
+    duration: room.duration,
     mode: room.mode,
-    phase: isCountingDown(round, now) ? "countdown" : round?.phase ?? "lobby",
+    phase: isCountingDown(room, now) ? "countdown" : round?.phase ?? "lobby",
     round: room.number,
     youId: player.id,
     hostId: room.hostId,
     players: round?.phase === "results" ? round.standings : scores(room),
-    roster: room.players.map(({ id, name }) => ({ id, name })),
+    roster: room.players.map(({ id, name, wins, ready }) => ({ id, name, wins, ready })),
     activeCount: room.players.length,
     board: round?.board ?? [],
     endsAt: round?.endsAt ?? null,
@@ -138,7 +162,7 @@ function playerName(name: unknown): string {
 
 function joinRoom(room: Room, name: string, now: number, userId?: string) {
   const token = randomUUID();
-  const player: Player = { id: randomUUID(), token, userId, name, found: [], score: 0, wordCount: 0, lastSeen: now };
+  const player: Player = { id: randomUUID(), token, userId, name, found: [], score: 0, wordCount: 0, wins: 0, ready: false, lastSeen: now };
   if (!room.players.length) room.hostId = player.id;
   room.players.push(player);
   return { session: { code: room.code, token }, game: view(room, player, now) };
@@ -148,39 +172,43 @@ function removePlayer(room: Room, player: Player) {
   room.players = room.players.filter(entry => entry !== player);
   if (room.hostId === player.id) {
     const next = room.players[0];
-    if (next) room.hostId = next.id;
+    if (next) {
+      room.hostId = next.id;
+      next.ready = false;
+    }
   }
 }
 
-function expirePlayers(room: Room, now: number) {
+function expirePlayers(room: Room, now: number, activeToken?: unknown) {
   if (room.mode === "solo") return;
   const cutoff = now - 45_000;
   for (const player of room.players) {
-    if (player.lastSeen <= cutoff) removePlayer(room, player);
+    if (player.token !== activeToken && player.lastSeen <= cutoff) removePlayer(room, player);
   }
 }
 
 function submit(round: Round | null, player: Player, path: unknown) {
   if (round?.phase !== "playing") throw new GameError(409, "The round is over.");
-  if (!Array.isArray(path) || path.length < 3 || path.length > 16) {
+  if (!Array.isArray(path) || path.length < 3 || path.length > round.board.length) {
     throw new GameError(400, "Trace at least three letters.");
   }
   let previous: number | undefined;
   const visited = new Set<number>();
   let word = "";
+  const size = Math.sqrt(round.board.length);
   for (const cell of path) {
-    if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= 16) {
+    if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= round.board.length) {
       throw new GameError(400, "Choose letters on the board.");
     }
     if (visited.has(cell)) throw new GameError(400, "Use each tile only once.");
-    if (previous !== undefined && !adjacent(previous, cell)) {
+    if (previous !== undefined && !adjacent(previous, cell, size)) {
       throw new GameError(400, "Connect neighboring tiles.");
     }
     visited.add(cell);
     word += round.board[cell];
     previous = cell;
   }
-  if (!loadDictionary().words.has(word)) throw new GameError(400, "Word not in the dictionary.");
+  if (!loadDictionary().has(word)) throw new GameError(400, "Word not in the dictionary.");
   if (player.found.includes(word)) throw new GameError(409, "You already found that word.");
   player.found.push(word);
   const points = scoreWord(word);
@@ -196,12 +224,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function apply(room: Room, request: Record<string, unknown>, now: number, userId?: string): {
   reply: Reply;
   changed: boolean;
-  credit?: Credit;
+  credits: Credit[];
 } {
   const action = request.action;
-  const hasResults = action === "poll" && request.round === room.number && request.hasResults === true;
-  const finished = room.round?.phase === "playing" && now >= room.round.endsAt;
-  if (finished && room.round) finishRound(room, room.round);
+  const hasResults = room.round?.phase === "results" && request.round === room.number && request.hasResults === true;
+  const round = room.round;
+  const finished = round?.phase === "playing" && now >= round.endsAt;
+  if (finished) expirePlayers(room, round.endsAt, action === "join" ? undefined : request.token);
+  let credits = finished ? finishRound(room, round) : [];
   if (action === "join") {
     if (room.mode === "solo") throw new GameError(404, "Room not found.");
     const name = playerName(request.name);
@@ -210,7 +240,7 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
     }
     expirePlayers(room, now);
     if (room.players.length >= 8) throw new GameError(409, "This room is full.");
-    return { reply: joinRoom(room, name, now, userId), changed: true };
+    return { reply: joinRoom(room, name, now, userId), changed: true, credits };
   }
   const player = room.players.find(entry => entry.token === request.token);
   if (!player || (player.userId !== undefined && player.userId !== userId)) {
@@ -218,21 +248,41 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
   }
   if (action === "poll" && !finished && now - player.lastSeen < 10_000 &&
     (room.mode === "solo" || room.players.every(entry => now - entry.lastSeen < 45_000))) {
-    return { reply: { game: view(room, player, now, hasResults) }, changed: false };
+    return { reply: { game: view(room, player, now, hasResults) }, changed: false, credits };
   }
   player.lastSeen = Math.max(player.lastSeen, now);
   expirePlayers(room, now);
   if (action === "leave") {
     removePlayer(room, player);
-    return { reply: { ok: true }, changed: true };
+    return { reply: { ok: true }, changed: true, credits };
   }
-  let credit: Credit | undefined;
   if (action !== "poll") {
     if (request.round !== room.number) throw new GameError(409, "The round has changed.");
     if (action === "submit") {
-      if (isCountingDown(room.round, now)) throw new GameError(409, "The round has not started yet.");
+      if (isCountingDown(room, now)) throw new GameError(409, "The round has not started yet.");
       const points = submit(room.round, player, request.path);
-      if (player.userId !== undefined) credit = { userId: player.userId, points };
+      if (player.userId !== undefined) credits.push({ userId: player.userId, stats: { points, words: 1 } });
+    } else if (action === "ready" || action === "settings") {
+      if (room.mode !== "multi" || room.round?.phase === "playing") {
+        throw new GameError(409, "Change readiness and settings between multiplayer rounds.");
+      }
+      if (request.settingsRevision !== room.settingsRevision) throw new GameError(409, "Room settings have changed.");
+      if (action === "ready") {
+        if (room.hostId === player.id) throw new GameError(403, "Only other players can mark themselves ready.");
+        if (typeof request.ready !== "boolean") throw new GameError(400, "Choose a ready status.");
+        player.ready = request.ready;
+      } else {
+        if (room.hostId !== player.id) throw new GameError(403, "Only the host can change room settings.");
+        const { size, duration } = request;
+        if (typeof size !== "number" || !boardSizes.includes(size)) throw new GameError(400, "Choose a supported board size.");
+        if (typeof duration !== "number" || !roundDurations.includes(duration)) throw new GameError(400, "Choose a supported round time.");
+        if (size !== room.size || duration !== room.duration) {
+          room.size = size;
+          room.duration = duration;
+          room.settingsRevision++;
+          for (const member of room.players) member.ready = false;
+        }
+      }
     } else {
       if (room.hostId !== player.id) throw new GameError(403, "Only the host can do that.");
       switch (action) {
@@ -243,13 +293,14 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
           const target = room.players.find(entry => entry.id === request.playerId);
           if (!target || target.id === player.id) throw new GameError(400, "Choose another player in the room.");
           room.hostId = target.id;
+          target.ready = false;
           break;
         }
         case "end":
-          if (room.mode !== "solo" || room.round?.phase !== "playing" || isCountingDown(room.round, now)) {
+          if (room.mode !== "solo" || room.round?.phase !== "playing" || isCountingDown(room, now)) {
             throw new GameError(409, "Only an active solo round can end early.");
           }
-          finishRound(room, room.round);
+          credits = finishRound(room, room.round);
           break;
         case "start":
         case "rematch":
@@ -266,7 +317,7 @@ function apply(room: Room, request: Record<string, unknown>, now: number, userId
       }
     }
   }
-  return { reply: { game: view(room, player, now, hasResults) }, changed: true, credit };
+  return { reply: { game: view(room, player, now, hasResults) }, changed: true, credits };
 }
 
 export class GameStore {
@@ -285,7 +336,7 @@ export class GameStore {
         const code = Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join("");
         const room: Room = {
           code, version: randomUUID(), revision: 1, mode: action === "solo" ? "solo" : "multi",
-          hostId: "", players: [], number: 0, round: null,
+          hostId: "", players: [], number: 0, round: null, ...defaultSettings,
         };
         if (action === "solo") startRound(room, now);
         const reply = joinRoom(room, name, now, userId);
@@ -299,12 +350,22 @@ export class GameStore {
     for (let attempt = 0; attempt < 16; attempt++) {
       const room = await this.rooms.get(code, now);
       if (!room) throw new GameError(404, "Room not found.");
+      room.size ??= defaultSettings.size;
+      room.duration ??= defaultSettings.duration;
+      room.settingsRevision ??= defaultSettings.settingsRevision;
+      for (const player of room.players) {
+        player.wins ??= 0;
+        player.ready ??= false;
+      }
+      if (room.round?.phase === "results") {
+        for (const player of room.round.standings) player.wins ??= 0;
+      }
       const previous = room.version;
-      const { reply, changed, credit } = apply(room, request, now, userId);
+      const { reply, changed, credits } = apply(room, request, now, userId);
       if (!changed) return reply;
       room.version = randomUUID();
       room.revision++;
-      if (await this.rooms.update(room, previous, now, credit)) {
+      if (await this.rooms.update(room, previous, now, credits)) {
         if ("game" in reply) reply.game.revision = room.revision;
         return reply;
       }

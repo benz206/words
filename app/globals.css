@@ -159,6 +159,7 @@ main > header { padding: 0 3.8vw }
 .burst { width: 14%; right: -11%; top: -12%; transform: rotate(-7deg) }
 .cursor { width: 17%; top: 64%; right: -1%; transform: rotate(-13deg); filter: drop-shadow(0 3px var(--ink)) }
 .board {
+  --size: 4;
   container-type: inline-size;
   position: relative;
   width: 100%;
@@ -171,12 +172,14 @@ main > header { padding: 0 3.8vw }
   -webkit-user-select: none;
   touch-action: none;
 }
+.board[data-size="3"] { --size: 3 }
+.board[data-size="5"] { --size: 5 }
 .tiles {
   position: absolute;
   inset: 3.1% 3% 4%;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-template-rows: repeat(4, 1fr);
+  grid-template-columns: repeat(var(--size), 1fr);
+  grid-template-rows: repeat(var(--size), 1fr);
   cursor: crosshair;
   touch-action: none;
 }
@@ -185,7 +188,7 @@ main > header { padding: 0 3.8vw }
   display: grid;
   place-items: center;
   border-radius: var(--radius);
-  font: 400 12cqi/1 var(--display);
+  font: 400 calc(48cqi / var(--size))/1 var(--display);
   background: var(--tile);
   border: clamp(1.6px, .63cqi, 3px) solid var(--rim);
   box-shadow: 0 var(--depth) var(--rim);
@@ -231,10 +234,47 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
   border-radius: 12px;
 }
 .panel small { color: #585568 }
-.profile-stats { display: flex; gap: 12px; text-align: center }
-.profile-stats p { flex: 1; padding: 12px 4px; border-radius: 12px; background: var(--base) }
-.profile-stats strong { display: block; font: 400 30px var(--display) }
+.utility.account { background: var(--base) }
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.55em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  text-transform: uppercase;
+}
+.profile-name { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 900 }
+.profile-name .avatar { background: var(--selected) }
+.profile-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; text-align: center }
+.profile-stats p { padding: 12px 4px; border-radius: 12px; background: var(--base); font-size: 14px; overflow-wrap: anywhere }
+.profile-stats strong { display: block; font: 400 clamp(21px, 6vw, 30px) var(--display) }
+@media (max-height: 500px) {
+  .profile-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px }
+  .profile-stats p { padding: 5px 2px; font-size: 12px }
+  .profile-stats strong { font-size: 21px }
+}
 .lobby { width: min(94vw, 490px) }
+.room-settings, .room-settings label { display: flex; align-items: center; gap: 8px }
+.room-settings label { flex: 1; font-size: 14px }
+.room-settings select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: var(--bg);
+  font-weight: 900;
+  cursor: pointer;
+}
+.room-settings select:disabled { color: var(--ink); cursor: default; appearance: none; text-align: center }
+.ready-count { text-align: center; font-size: 13px; margin-top: 10px }
+.ready-check { background: #9af5c8; border-radius: 50%; border: 1px solid var(--ink); flex: none }
+.ready-check svg { width: 16px; height: 16px }
+.btn.ready { background: var(--base) }
+.btn.ready[aria-pressed=true] { background: #9af5c8 }
 .lobby small, .panel label small { font-size: 13px }
 .invite, .roster-heading, .lobby-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .invite { flex-wrap: wrap; justify-content: center; gap: 6px 20px }
@@ -250,6 +290,22 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
 .lobby li button { background: var(--base); box-shadow: inset 0 0 0 2px var(--ink) }
 .crown { display: inline-flex; flex: none; color: var(--ink) }
 .crown svg { width: 1.28em; height: 1.28em }
+.wins { display: inline-flex; flex: none; align-items: center; gap: 3px; font-size: 13px; font-weight: 900 }
+.wins svg { width: 16px; height: 16px }
+.lobby .wins { margin-left: auto }
+@media (max-width: 440px) {
+  .room-settings label { gap: 4px; font-size: 13px }
+  .room-settings select { padding-inline: 3px }
+  .lobby li > * { gap: 3px; padding-inline: 5px; font-size: 14px }
+  .lobby li small { font-size: 11px }
+}
+@media (max-height: 720px) {
+  .panel.lobby { gap: 10px; padding: 15px }
+  .lobby li > * { padding-block: 5px }
+  .lobby .btn { min-height: 38px; font-size: 15px }
+  .lobby .code { font-size: 32px }
+  .lobby .ready-count { margin-top: 4px }
+}
 .lobby-actions > :last-child { flex: 1; text-align: center }
 .skins button { background: var(--bg); border-radius: 14px; border: 2px solid transparent; padding: 10px; position: relative; font-weight: 900 }
 .skins [aria-pressed=true] { border-color: var(--accent) }
@@ -311,7 +367,11 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .roster-heading button { padding-block: 0 }
 }
 @media (max-height: 420px) and (min-width: 550px) {
-  .lobby { grid-template-columns: 34% 1fr; align-items: center; column-gap: 16px }
+  .panel.lobby { grid-template-columns: 39% 1fr; align-items: center; column-gap: 16px; padding-block: 8px; row-gap: 5px }
+  .lobby > div:nth-child(3) { grid-column: 2; grid-row: 1 / 3 }
+  .room-settings { display: grid; gap: 3px }
+  .room-settings select { padding-block: 2px }
+  .lobby .ready-count { font-size: 11px }
   .lobby-actions { grid-column: 1 / -1 }
   .lobby .invite .btn { font-size: 13px }
 }

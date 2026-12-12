@@ -3,14 +3,15 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
-import { Crown, Icon } from "./art"
-import { wordFiles, wordProblem, type GameView, type Session } from "./game"
-import { Round } from "./round"
-import { ProfilePanel } from "./profile"
+import { Crown, Icon, Wins } from "./art"
+import { boardSizes, roundDurations, wordFiles, type GameView, type Session } from "./game"
+import { ReadyButton, Round } from "./round"
+import { AccountButton, ProfilePanel } from "./profile"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Profile"
-type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer"
+type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
+type Settings = Pick<GameView, "size" | "duration">
 type Reply = { game: GameView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
 
 function savedRoom(): Session | null {
@@ -67,7 +68,7 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
     onClick={e => { if (e.target === e.currentTarget) close() }}>
     <div className="panel">
       <div className="flex items-center justify-between gap-4">
-        <h2 id="dialog-title">{title}</h2>
+        <h2 id="dialog-title">{title === "Profile" ? "Lifetime stats" : title}</h2>
         <button aria-label="Close" onClick={close}><Icon name="close"/></button>
       </div>
       {children}
@@ -75,10 +76,12 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
   </dialog>
 }
 
-function Lobby({ game, start, transfer, results, busy }: {
+function Lobby({ game, start, transfer, settings, ready, results, busy }: {
   game: GameView
   start: () => void
   transfer: (playerId: string) => void
+  settings: (options: Settings) => void
+  ready: (ready: boolean) => void
   results?: () => void
   busy: boolean
 }) {
@@ -88,6 +91,7 @@ function Lobby({ game, start, transfer, results, busy }: {
   const canTransfer = leader && game.roster.length > 1
   const selecting = canTransfer && choosing
   const waiting = game.round === 0 && game.roster.length < 2
+  const readyCount = game.roster.filter(player => player.ready).length
   const startLabel = game.round ? `Start round ${game.round + 1}` : "Start game"
 
   async function copyCode() {
@@ -108,6 +112,18 @@ function Lobby({ game, start, transfer, results, busy }: {
         <InviteLink code={game.code}/>
       </div>
     </div>
+    <div className="room-settings">
+      <label>Board
+        <select value={game.size} disabled={!leader || busy} onChange={event => settings({ size: Number(event.target.value), duration: game.duration })}>
+          {boardSizes.map(size => <option key={size} value={size}>{size} × {size}</option>)}
+        </select>
+      </label>
+      <label>Time
+        <select value={game.duration} disabled={!leader || busy} onChange={event => settings({ size: game.size, duration: Number(event.target.value) })}>
+          {roundDurations.map(time => <option key={time} value={time}>{time} sec</option>)}
+        </select>
+      </label>
+    </div>
     <div>
       <div className="roster-heading">
         <h3>{selecting ? "Choose a leader" : `Players · ${game.roster.length}/8`}</h3>
@@ -116,7 +132,13 @@ function Lobby({ game, start, transfer, results, busy }: {
       <ul className="grid grid-cols-2 gap-2">
         {game.roster.map(player => {
           const crowned = player.id === game.hostId
-          const label = <>{crowned && <Crown/>}<bdi className="truncate">{player.name}</bdi>{player.id === game.youId && <small>(you)</small>}</>
+          const label = <>
+            {crowned && <Crown/>}
+            {player.ready && <span className="ready-check" role="img" aria-label="Ready" title="Ready"><Icon name="check"/></span>}
+            <bdi className="truncate">{player.name}</bdi>
+            {player.id === game.youId && <small>(you)</small>}
+            {game.round > 0 && <Wins count={player.wins}/>}
+          </>
           return <li key={player.id} title={player.name}>
             {selecting && !crowned
               ? <button disabled={busy} aria-label={`Make ${player.name} leader`} onClick={() => {
@@ -127,12 +149,13 @@ function Lobby({ game, start, transfer, results, busy }: {
           </li>
         })}
       </ul>
+      {game.roster.length > 1 && <p className="ready-count" role="status">{readyCount} of {game.roster.length - 1} ready · Leader can start anytime</p>}
     </div>
     <div className="lobby-actions">
       {results && <button className="btn" onClick={results}>Results</button>}
       {leader ? <button className="btn primary" disabled={busy || waiting || selecting} onClick={start}>
         {waiting ? "Waiting for players…" : startLabel}
-      </button> : <p role="status">Waiting for the leader to start…</p>}
+      </button> : <ReadyButton game={game} busy={busy} ready={ready}/>}
     </div>
   </section>
 }
@@ -150,7 +173,7 @@ export default function Home() {
   const [error, setError] = useState("")
   const timer = useRef<number>(0)
   const session = useRef<Session | null>(null)
-  const dictionary = useRef<Set<string> | undefined>(undefined)
+  const [dictionary, setDictionary] = useState<ReadonlySet<string>>()
 
   const active = game?.phase === "countdown" || game?.phase === "playing"
   const audio = useGameAudio(active)
@@ -176,18 +199,13 @@ export default function Home() {
     timer.current = window.setTimeout(() => setError(""), 2600)
   }
 
-  async function act(action: Action, fields?: { path: number[] } | { playerId: string }): Promise<Verdict | void> {
+  async function act(action: Action, fields?: { path: number[] } | { playerId: string } | { ready: boolean } | Settings): Promise<Verdict | void> {
     const current = session.current
-    if (game && fields && "path" in fields) {
-      const word = fields.path.map(index => game.board[index]).join("")
-      const problem = wordProblem(word, game.found, dictionary.current)
-      if (problem) return { feedback: "rejected", reason: problem }
-    }
     const entering = action === "solo" || action === "create" || action === "join"
     const playerName = action === "solo" ? "You" : name
     const body = entering
       ? { action, name: playerName, code }
-      : { ...current, action, round: game?.round, ...fields, hasResults: game?.phase === "results" }
+      : { ...current, action, round: game?.round, settingsRevision: game?.settingsRevision, ...fields, hasResults: game?.phase === "results" }
     const blocking = action !== "poll" && action !== "submit"
     if (entering || action === "start" || action === "rematch") audio.unlock()
     if (blocking) setBusy(true)
@@ -270,7 +288,7 @@ export default function Home() {
           }
           return response.text()
         }))
-        dictionary.current = new Set(lists.join("\n").toUpperCase().split(/\s+/))
+        setDictionary(new Set(lists.join("\n").toUpperCase().split(/\s+/)))
       } catch (error) {
         if (!controller.signal.aborted) console.warn("Using server word checks only.", error)
       }
@@ -305,21 +323,21 @@ export default function Home() {
   const multi = game?.mode === "multi"
   const played = game?.players.some(player => player.id === game.youId)
   const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && (!played || lobbyRound === game.round))
-  const remaining = !multi && active && game.endsAt ? game.endsAt - game.serverNow : null
+  const remaining = active && game.endsAt ? Math.max(0, game.endsAt - game.serverNow) : null
+  const pollDelay = multi ? Math.min(1000, remaining ?? 1000) : remaining
   useEffect(() => {
-    if (!restoring && !multi && remaining === null) return
+    if (!restoring && pollDelay === null) return
     let stopped = false
     async function refresh() {
       await poll()
       if (!stopped) timeout = setTimeout(refresh, 1000)
     }
-    const delay = multi ? 1000 : Math.max(0, remaining ?? 0)
-    let timeout = setTimeout(refresh, delay)
+    let timeout = setTimeout(refresh, pollDelay ?? 0)
     return () => {
       stopped = true
       clearTimeout(timeout)
     }
-  }, [multi, remaining, restoring])
+  }, [pollDelay, restoring])
 
   function close() {
     if (panel === "Join room") {
@@ -335,6 +353,7 @@ export default function Home() {
     open(null)
   }
   const leave = () => act("leave")
+  const ready = (ready: boolean) => act("ready", { ready })
   return <main data-skin={skin}>
     <header className="flex items-center justify-between">
       {game ? <button className="utility" onClick={() => active ? open("Leave game?") : leave()}>
@@ -342,7 +361,6 @@ export default function Home() {
       </button> : <button className="utility" aria-label="How to play" onClick={() => open("How to play")}><Icon name="help"/><span>How to play</span></button>}
       <div className="flex items-center gap-3">
         {multi && !inLobby && <InviteLink code={game.code} compact/>}
-        {!game && !restoring && <button className="utility" onClick={() => open("Profile")}><Icon name="person"/>Profile</button>}
         <button className="utility" onClick={() => open("Skins")}><Icon name="palette"/>Skins</button>
         <button className="icon-btn music" aria-label="Background music" aria-pressed={audio.music}
           title={audio.music ? "Turn music off" : "Play music during rounds"} onClick={audio.toggleMusic}>
@@ -351,6 +369,7 @@ export default function Home() {
         <button className="icon-btn" aria-label={audio.sound ? "Mute effects" : "Enable effects"} onClick={audio.toggleSound}>
           <Icon name={audio.sound ? "sound" : "muted"}/>
         </button>
+        {!game && !restoring && <AccountButton open={panel === "Profile"} onClick={() => open("Profile")}/>}
       </div>
     </header>
     <div className="stage">
@@ -371,10 +390,11 @@ export default function Home() {
         </div>
       </section>}
       {game && inLobby && <Lobby key={game.hostId} game={game} busy={busy}
+        settings={options => act("settings", options)} ready={ready}
         start={() => act(game.round ? "rematch" : "start")}
         transfer={playerId => act("transfer", { playerId })}
         results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
-      {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy}
+      {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
         tick={audio.tick} score={audio.score} miss={audio.miss} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
     {panel && <Dialog title={panel} close={close}>
@@ -385,8 +405,8 @@ export default function Home() {
         } else if (!name) setName(value.slice(0, 24))
       }}/>}
       {panel === "How to play" && <>
-        <p>Drag across neighboring letters, including diagonals. Use each tile once per word. Lift to submit a word of three or more letters.</p>
-        <p>Race up to seven friends. Share your invite link or room code. The crowned leader starts each round and can pass the crown in the lobby.</p>
+        <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
+        <p>Share a link or code with up to seven friends. The leader can start rounds or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
         <table><tbody>
           <tr><th>Letters</th><td>3</td><td>4</td><td>5</td><td>6</td></tr>
           <tr><th>Points</th><td>100</td><td>400</td><td>800</td><td>1,400</td></tr>

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "bun:test";
+import { spyOn, test } from "bun:test";
 import { crossedTiles } from "../app/board";
-import { GameStore, solveBoard } from "../app/api/game/engine.ts";
+import { finishRound, GameStore, solveBoard } from "../app/api/game/engine.ts";
+import { Rooms, type Room, type Round } from "../app/api/game/store.ts";
 import { scoreWord, wordProblem, type Session } from "../app/game.ts";
 
 async function enter(store: GameStore, action: "solo" | "create" | "join", name: string, code?: string) {
@@ -36,6 +37,8 @@ test("fast swipes include intermediate letters and skip corners on diagonals", (
   assert.deepEqual(crossedTiles(start, { x: 3.5, y: 0.5 }), [0, 1, 2, 3]);
   assert.deepEqual(crossedTiles(start, { x: 3.5, y: 3.5 }), [0, 5, 10, 15]);
   assert.deepEqual(crossedTiles({ x: 3.5, y: 3.5 }, start), [15, 10, 5, 0]);
+  assert.deepEqual(crossedTiles(start, { x: 2.5, y: 2.5 }, 3), [0, 4, 8]);
+  assert.deepEqual(crossedTiles({ x: 4.5, y: 4.5 }, start, 5), [24, 18, 12, 6, 0]);
 });
 
 test("short international words and original entries both appear in solutions", () => {
@@ -49,6 +52,105 @@ test("solutions follow diagonals without wrapping a row or reusing tiles", () =>
   assert(!solutions.some(({ word }) => word === "TAT"));
   const edges = solveBoard(Array.from("XXXCATXXXXXXXXXX"));
   assert(!edges.some(({ word }) => word === "CAT"));
+});
+
+test("small boards allow diagonals and a 25-letter word can use every tile on a large board", () => {
+  const small = solveBoard(Array.from("CXXXXAXXT"));
+  assert(!small.some(solution => solution.word === "CAT"));
+  assert.deepEqual(solveBoard(Array.from("CXXXAXXXT")).find(solution => solution.word === "CAT")?.path, [0, 4, 8]);
+  const large = Array.from("IMMUN" + "CELEO" + "TROPH" + "ITERO" + "CALLY");
+  assert(solveBoard(large).some(solution => solution.word === "IMMUNOELECTROPHORETICALLY"));
+});
+
+test("existing rooms open at the original size and duration with no guests ready", async () => {
+  const create = Rooms.prototype.create;
+  using legacy = spyOn(Rooms.prototype, "create");
+  legacy.mockImplementation(function (this: Rooms, room, now) {
+    for (const field of ["size", "duration", "settingsRevision"]) Reflect.deleteProperty(room, field);
+    for (const player of room.players) Reflect.deleteProperty(player, "ready");
+    return create.call(this, room, now);
+  });
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const guest = await enter(store, "join", "Ben", host.session.code);
+  assert.deepEqual([guest.game.size, guest.game.duration, guest.game.settingsRevision], [4, 90, 0]);
+  assert.deepEqual(guest.game.roster.map(player => player.ready), [false, false]);
+  const round = await play(store, host.session, "start", 0, 0);
+  assert.equal(round.board.length, 16);
+  assert.equal(round.endsAt, 94_000);
+});
+
+test("only the host changes settings and only guests set their own readiness", async () => {
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const guest = await enter(store, "join", "Ben", host.session.code);
+  assert.deepEqual([host.game.size, host.game.duration], [4, 90]);
+  const settings = { action: "settings", size: 3, duration: 60, round: 0, settingsRevision: host.game.settingsRevision };
+  const ready = { action: "ready", ready: true, round: 0, settingsRevision: host.game.settingsRevision };
+  await assert.rejects(() => store.dispatch({ ...guest.session, ...settings }, 1), { status: 403 });
+  await assert.rejects(() => store.dispatch({ ...host.session, ...ready }, 1), { status: 403 });
+  await assert.rejects(() => store.dispatch({ ...guest.session, ...ready, ready: "yes" }, 1), { status: 400 });
+  for (const invalid of [{ size: 2 }, { size: 6 }, { size: "3" }, { duration: 75 }, { duration: "60" }]) {
+    await assert.rejects(() => store.dispatch({ ...host.session, ...settings, ...invalid }, 1), { status: 400 });
+  }
+  await store.dispatch({ ...guest.session, ...ready }, 2);
+  const unchanged = await store.dispatch({ ...host.session, ...settings, size: 4, duration: 90 }, 3);
+  assert("game" in unchanged);
+  assert.deepEqual(unchanged.game.roster.map(player => player.ready), [false, true]);
+  const changed = await store.dispatch({ ...host.session, ...settings }, 4);
+  assert("game" in changed);
+  assert.deepEqual(changed.game.roster.map(player => player.ready), [false, false]);
+  await assert.rejects(() => store.dispatch({ ...guest.session, ...ready }, 5), { status: 409 });
+  await assert.rejects(() => store.dispatch({ ...host.session, ...settings }, 5), { status: 409 });
+  const current = { ...guest.session, ...ready, settingsRevision: changed.game.settingsRevision };
+  await store.dispatch(current, 6);
+  const unready = await store.dispatch({ ...current, ready: false }, 7);
+  assert("game" in unready);
+  assert.deepEqual(unready.game.roster.map(player => player.ready), [false, false]);
+  const started = await play(store, host.session, "start", 8, 0);
+  assert.equal(started.phase, "countdown");
+  await assert.rejects(() => store.dispatch({ ...current, round: started.round }, 9), { status: 409 });
+  await assert.rejects(() => store.dispatch({ ...host.session, ...settings, round: started.round }, 9), { status: 409 });
+});
+
+test("settings govern countdown, board rules, results, and the next rematch", async () => {
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const guest = await enter(store, "join", "Ben", host.session.code);
+  let game = host.game;
+  for (const [size, duration] of [[3, 60], [5, 180], [4, 120]]) {
+    const now = game.serverNow + 1;
+    const settings = await store.dispatch({
+      ...host.session, action: "settings", size, duration, round: game.round, settingsRevision: game.settingsRevision,
+    }, now);
+    assert("game" in settings);
+    assert.deepEqual(settings.game.board, game.board);
+    assert.deepEqual(settings.game.solutions, game.solutions);
+    const ready = await store.dispatch({
+      ...guest.session, action: "ready", ready: true, round: game.round, settingsRevision: settings.game.settingsRevision, hasResults: true,
+    }, now);
+    assert("game" in ready);
+    assert.deepEqual(ready.game.solutions, []);
+    const round = await play(store, host.session, game.round ? "rematch" : "start", now, game.round);
+    assert.deepEqual([round.size, round.duration, round.board.length], [size, duration, size ** 2]);
+    assert.deepEqual(round.roster.map(player => player.ready), [false, false]);
+    const deadline = now + 4_000 + duration * 1000;
+    assert.equal(round.endsAt, deadline);
+    const solutions = solveBoard(round.board);
+    const { path } = solutions[0];
+    const submit = (offset: number, path: number[]) => play(store, host.session, "submit", now + offset, round.round, path);
+    await assert.rejects(() => submit(3_999, path), /not started/);
+    await assert.rejects(() => submit(4_000, [size - 1, size, size + 1]), /neighboring/);
+    await assert.rejects(() => submit(4_000, [0, 1, size ** 2]), /on the board/);
+    assert.equal((await submit(4_000, path)).phase, "playing");
+    for (let tick = now + 30_000; tick < deadline; tick += 30_000) {
+      await play(store, host.session, "poll", tick);
+      await play(store, guest.session, "poll", tick);
+    }
+    game = await play(store, host.session, "poll", deadline);
+    assert.equal(game.phase, "results");
+    assert.deepEqual(game.solutions, solutions);
+  }
 });
 
 test("solo scores a word once, reveals solutions on finish, and clears the next board", async () => {
@@ -73,6 +175,7 @@ test("solo scores a word once, reveals solutions on finish, and clears the next 
   await assert.rejects(() => submit(path), /already found/);
   const results = await play(store, session, "end", 3_010, game.round);
   assert.equal(results.phase, "results");
+  assert.equal(results.players[0].wins, 0);
   assert.deepEqual(results.solutions, options);
   const next = await play(store, session, "rematch", 3_011, game.round);
   assert.equal(next.phase, "countdown");
@@ -111,8 +214,13 @@ test("players share a clock, can find the same word, and cannot submit at the de
   const found = await play(store, guest.session, "submit", 94_019, round.round, path);
   assert.deepEqual(found.players.map((player) => player.score), [scoreWord(word), scoreWord(word)]);
   await assert.rejects(() => play(store, guest.session, "submit", 94_020, round.round, path), /round is over/);
-  const results = await play(store, host.session, "poll", 94_021);
+  const [results, guestResults] = await Promise.all([
+    play(store, host.session, "poll", 94_021),
+    play(store, guest.session, "poll", 94_021),
+  ]);
   assert.equal(results.phase, "results");
+  assert.deepEqual(results.players.map(player => player.wins), [1, 1]);
+  assert.deepEqual(guestResults.players, results.players);
   assert(results.solutions.some((solution) => solution.word === word));
   const poll = { ...host.session, action: "poll", hasResults: true };
   const unchanged = await store.dispatch({ ...poll, round: round.round }, 94_021);
@@ -124,6 +232,7 @@ test("players share a clock, can find the same word, and cannot submit at the de
   await assert.rejects(() => play(store, guest.session, "rematch", 94_022, round.round), /host/);
   const next = await play(store, host.session, "rematch", 94_023, round.round);
   assert.equal(next.phase, "countdown");
+  assert.deepEqual(next.players.map(player => player.wins), [1, 1]);
   assert.equal(next.endsAt, 188_023);
   assert.equal((await play(store, guest.session, "poll", 98_022)).phase, "countdown");
   assert.equal((await play(store, guest.session, "poll", 98_023)).phase, "playing");
@@ -146,8 +255,31 @@ test("a waiting player can join at the round deadline without changing its stand
   const joined = await store.dispatch(join, 94_000);
   assert("game" in joined && joined.session);
   assert.equal(joined.game.phase, "results");
-  assert.deepEqual(joined.game.players, scored.players);
+  assert.deepEqual(joined.game.players, [{ ...scored.players[0], wins: 1 }, scored.players[1]]);
+  assert.deepEqual(joined.game.roster.map(player => player.wins), [1, 0, 0]);
   assert.deepEqual(joined.game.roster.map(player => player.name), ["Ava", "Ben", "Cam"]);
+});
+
+test("wins accumulate across rematches and a scoreless round awards no wins", async () => {
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const guest = await enter(store, "join", "Ben", host.session.code);
+  let game = host.game;
+  for (const expectedWins of [1, 2, 2]) {
+    const start = game.serverNow;
+    const action = game.phase === "lobby" ? "start" : "rematch";
+    const round = await play(store, host.session, action, start, game.round);
+    if (round.round <= 2) {
+      await play(store, host.session, "submit", start + 4_000, round.round, solveBoard(round.board)[0].path);
+    }
+    for (const elapsed of [30_000, 60_000]) {
+      await play(store, host.session, "poll", start + elapsed);
+      await play(store, guest.session, "poll", start + elapsed);
+    }
+    game = await play(store, host.session, "poll", start + 94_000);
+    await play(store, guest.session, "poll", start + 94_000);
+    assert.deepEqual(game.players.map(player => player.wins), [expectedWins, 0]);
+  }
 });
 
 test("rooms enforce capacity, transfer host on leave, and expire after inactivity", async () => {
@@ -203,7 +335,7 @@ test("guest and account players choose room names with the same validation", asy
   const name = "B".repeat(24);
   const account = await store.dispatch({ ...join, name: ` ${name} ` }, 1, "account-id");
   assert("game" in account);
-  assert.deepEqual(account.game.roster, [{ id: host.game.youId, name: "Guest Bee" }, { id: account.game.youId, name }]);
+  assert.deepEqual(account.game.roster, [{ id: host.game.youId, name: "Guest Bee", wins: 0, ready: false }, { id: account.game.youId, name, wins: 0, ready: false }]);
   for (const invalid of ["   ", "B".repeat(25), "A\u0000B", "Cam\n"]) {
     await assert.rejects(() => store.dispatch({ ...join, name: invalid }, 2), /name/);
     await assert.rejects(() => store.dispatch({ ...join, name: invalid }, 2, "another-account"), /name/);
@@ -226,10 +358,10 @@ test("final standings stay fixed while players leave and join for the rematch", 
   const remaining = await play(store, guest.session, "poll", 94_002);
   assert.deepEqual(remaining.players, results.players);
   assert.equal(remaining.activeCount, 1);
-  const joined = await store.dispatch({ action: "join", name: "Cam", code: host.session.code }, 94_003);
+  const joined = await store.dispatch({ action: "join", name: "Ava", code: host.session.code }, 94_003);
   assert("game" in joined && joined.session);
   assert.deepEqual(joined.game.players, results.players);
-  assert.deepEqual(joined.game.roster, [{ id: guest.game.youId, name: "Ben" }, { id: joined.game.youId, name: "Cam" }]);
+  assert.deepEqual(joined.game.roster, [{ id: guest.game.youId, name: "Ben", wins: 0, ready: false }, { id: joined.game.youId, name: "Ava", wins: 0, ready: false }]);
   const transfer = { ...guest.session, action: "transfer", round: round.round };
   await assert.rejects(() => store.dispatch({ ...transfer, playerId: host.game.youId }, 94_004), /another player/);
   await store.dispatch({ ...transfer, playerId: joined.game.youId }, 94_004);
@@ -237,8 +369,25 @@ test("final standings stay fixed while players leave and join for the rematch", 
   const next = await play(store, joined.session, "rematch", 94_005, round.round);
   assert.equal(next.code, host.session.code);
   assert.equal(next.round, round.round + 1);
-  assert.deepEqual(next.players.map(player => player.name), ["Ben", "Cam"]);
+  assert.deepEqual(next.players.map(player => player.name), ["Ben", "Ava"]);
   assert.deepEqual((await play(store, guest.session, "poll", 94_006)).board, next.board);
+});
+
+test("delayed results exclude seats expired at the deadline but retain players who timed out later", async () => {
+  const store = new GameStore();
+  const host = await enter(store, "create", "Ava");
+  const guest = await enter(store, "join", "Ben", host.session.code);
+  const expired = await enter(store, "join", "Cam", host.session.code);
+  const game = await play(store, host.session, "start", 0, 0);
+  const { path } = solveBoard(game.board)[0];
+  await play(store, expired.session, "submit", 40_000, game.round, path);
+  await play(store, host.session, "poll", 41_000);
+  await play(store, guest.session, "poll", 42_000);
+  await play(store, guest.session, "submit", 60_000, game.round, path);
+  await play(store, host.session, "poll", 80_000);
+  const results = await play(store, host.session, "poll", 110_000);
+  assert.deepEqual(results.players.map(player => [player.name, player.wins]), [["Ava", 0], ["Ben", 1]]);
+  assert.deepEqual(results.roster.map(player => player.name), ["Ava"]);
 });
 
 test("the last player can continue a multiplayer room after the round", async () => {
@@ -247,8 +396,10 @@ test("the last player can continue a multiplayer room after the round", async ()
   const guest = await enter(store, "join", "Ben", host.session.code);
   const round = await play(store, host.session, "start", 0, 0);
   await store.dispatch({ ...host.session, action: "leave" }, 1);
+  await play(store, guest.session, "submit", 4_000, round.round, solveBoard(round.board)[0].path);
   const results = await play(store, guest.session, "poll", 94_000);
   assert.equal(results.hostId, guest.game.youId);
+  assert.equal(results.players[0].wins, 0);
   const next = await play(store, guest.session, "rematch", 94_001, round.round);
   assert.equal(next.phase, "countdown");
   assert.equal(next.activeCount, 1);
@@ -300,4 +451,29 @@ test("a signed-in seat credits words only for the Google account that joined", a
   assert.deepEqual(submitted.game.found, [word]);
   assert.equal(submitted.game.players[0].wordCount, 1);
   assert.equal(submitted.game.players[0].score, scoreWord(word));
+});
+
+test("a finished round credits each account once across its seats and excludes guests", () => {
+  const round: Round = { phase: "playing", board: [], endsAt: 94_000 };
+  const seats = [
+    { userId: "first", score: 100 }, { userId: "first", score: 100 }, { userId: "first", score: 0 },
+    { userId: "second", score: 0 }, { userId: "third", score: 100 }, { score: 100 },
+  ];
+  const room: Room = {
+    code: "ABCD", version: "1", revision: 1, mode: "multi", hostId: "0", number: 1, round,
+    size: 4, duration: 90, settingsRevision: 0,
+    players: seats.map((seat, index) => ({
+      ...seat, id: String(index), token: String(index), name: String(index), lastSeen: 90_000,
+      wins: 0, ready: false, found: [], wordCount: 0,
+    })),
+  };
+  assert.deepEqual(finishRound(room, round), [
+    { userId: "first", stats: { rounds: 1, wins: 1 } },
+    { userId: "second", stats: { rounds: 1, wins: 0 } },
+    { userId: "third", stats: { rounds: 1, wins: 1 } },
+  ]);
+  room.mode = "solo";
+  room.players = room.players.slice(0, 1);
+  room.round = round;
+  assert.deepEqual(finishRound(room, round), [{ userId: "first", stats: { rounds: 1, wins: 0 } }]);
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { generateKeyPair, SignJWT } from "jose";
 import { NextRequest } from "next/server";
-import { DELETE, POST } from "../app/api/auth/route";
+import { DELETE, GET, POST } from "../app/api/auth/route";
 import { googleIdentity } from "../lib/auth";
 
 test("Google sign-in binds the account to its issuer, client, nonce, and token lifetime", async () => {
@@ -45,4 +45,11 @@ test("changing the sign-in session requires a matching browser origin", async ()
     method: "DELETE", headers: { host: "wordbuzz.example", origin: "https://wordbuzz.example" },
   });
   assert.equal((await DELETE(proxied)).status, 200);
+});
+
+test("checking the home page session as a guest does not start sign-in", async () => {
+  const response = await GET(new NextRequest("https://wordbuzz.example/api/auth?session=1"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { profile: null });
+  assert.equal(response.headers.get("set-cookie"), null);
 });

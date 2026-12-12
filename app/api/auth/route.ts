@@ -7,9 +7,12 @@ import { redis } from "../../../lib/redis";
 const nonceSeconds = 10 * 60;
 const sessionSeconds = 30 * 24 * 60 * 60;
 const readProfile = `
-local fields = redis.call('HMGET', KEYS[1], 'name', 'points', 'words')
+local fields = redis.call('HMGET', KEYS[1], 'name', 'points', 'words', 'rounds', 'wins')
 if not fields[1] then return nil end
-return cjson.encode({name = fields[1], points = tonumber(fields[2]), words = tonumber(fields[3])})
+return cjson.encode({
+  name = fields[1], points = tonumber(fields[2]), words = tonumber(fields[3]),
+  rounds = tonumber(fields[4] or 0), wins = tonumber(fields[5] or 0)
+})
 `;
 const signIn = `
 if redis.call('DEL', KEYS[2]) == 0 then return nil end
@@ -44,8 +47,10 @@ function authRoute(handler: (request: NextRequest) => Promise<Response>) {
 }
 
 export const GET = authRoute(async (request) => {
+  const sessionOnly = request.nextUrl.searchParams.get("session") === "1";
+  if (sessionOnly && !cookieToken(request, "session")) return json({ profile: null });
   const clientId = process.env.GOOGLE_CLIENT_ID;
-  if (!clientId || !redis) return json({ clientId: null, profile: null });
+  if (!clientId || !redis) return json(sessionOnly ? { profile: null } : { clientId: null, profile: null });
   const limited = await limit(request, "auth");
   if (limited) return limited;
   const sub = await userId(request);
@@ -53,6 +58,7 @@ export const GET = authRoute(async (request) => {
     const profile = await redis.eval(readProfile, [`wordbuzz:profile:${sub}`], []);
     if (profile) return json({ clientId, profile });
   }
+  if (sessionOnly) return json({ profile: null });
   const existing = cookieToken(request, "nonce");
   if (existing && await redis.exists(`wordbuzz:nonce:${existing}`)) {
     return json({ clientId, nonce: existing, profile: null });

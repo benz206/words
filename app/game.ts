@@ -1,4 +1,5 @@
-export const roundDurationMs = 90_000;
+export const boardSizes = [3, 4, 5];
+export const roundDurations = [60, 90, 120, 180];
 export const wordFiles = ["enable1.txt", "yawl-short.txt"];
 
 export type Session = {
@@ -11,6 +12,7 @@ export type PlayerView = {
   name: string;
   score: number;
   wordCount: number;
+  wins: number;
 };
 
 export type Solution = {
@@ -18,16 +20,25 @@ export type Solution = {
   path: number[];
 };
 
+export function roundWinners(players: PlayerView[]) {
+  if (players.length < 2) return [];
+  const top = Math.max(...players.map(player => player.score));
+  return top > 0 ? players.filter(player => player.score === top) : [];
+}
+
 export type GameView = {
   code: string;
   revision: number;
+  settingsRevision: number;
+  size: number;
+  duration: number;
   mode: "solo" | "multi";
   phase: "lobby" | "countdown" | "playing" | "results";
   round: number;
   youId: string;
   hostId: string;
   players: PlayerView[];
-  roster: Pick<PlayerView, "id" | "name">[];
+  roster: (Pick<PlayerView, "id" | "name" | "wins"> & { ready: boolean })[];
   activeCount: number;
   board: string[];
   endsAt: number | null;
@@ -50,8 +61,8 @@ export function scoreWord(word: string): number {
   return 1400 + (word.length - 6) * 400;
 }
 
-export function adjacent(a: number, b: number): boolean {
-  const rows = Math.abs(Math.floor(a / 4) - Math.floor(b / 4));
-  const columns = Math.abs((a % 4) - (b % 4));
+export function adjacent(a: number, b: number, size = 4): boolean {
+  const rows = Math.abs(Math.floor(a / size) - Math.floor(b / size));
+  const columns = Math.abs((a % size) - (b % size));
   return Math.max(rows, columns) === 1;
 }

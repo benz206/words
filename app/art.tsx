@@ -1,4 +1,5 @@
 const icons = {
+  trophy: <path d="M6 4h12v4c0 5-3 8-6 8s-6-3-6-8V4ZM6 6H2c0 5 2 7 6 7m10-7h4c0 5-2 7-6 7m-4 3v5m-4 0h8" fill="#ffd34e"/>,
   link: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>,
   crown: <path d="M4.5 17 2 6l6 4 4-7 4 7 6-4-2.5 11Z M6 21h12" fill="#ffd34e"/>,
   music: <><path d="M9 17V6l12-3v12M9 10l12-3"/><ellipse cx="5.7" cy="18.2" rx="3.3" ry="2.5" fill="currentColor"/><ellipse cx="17.7" cy="15.5" rx="3.3" ry="2.5" fill="currentColor"/></>,
@@ -21,6 +22,11 @@ const icons = {
 
 export function Crown() {
   return <span className="crown" role="img" aria-label="Room leader" title="Room leader"><Icon name="crown"/></span>
+}
+
+export function Wins({ count }: { count: number }) {
+  const label = count === 1 ? "1 room win" : `${count} room wins`
+  return <span className="wins" role="img" aria-label={label} title={label}><Icon name="trophy"/>{count}</span>
 }
 
 export function Icon({ name }: { name: keyof typeof icons }) {
