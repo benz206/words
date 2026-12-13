@@ -16,6 +16,9 @@ type RoundProps = {
   tick: (step: number) => void
   score: (length: number) => void
   miss: () => void
+  clock: (seconds: number) => void
+  timeUp: () => void
+  fanfare: () => void
   leave: () => void
 }
 
@@ -131,9 +134,19 @@ function Score({ game }: { game: GameView }) {
   </div>
 }
 
-function Playing({ game, dictionary, act, tick, score, miss }: Pick<RoundProps, "game" | "dictionary" | "act" | "tick" | "score" | "miss">) {
+function Playing({ game, dictionary, act, tick, score, miss, clock, timeUp }: Pick<RoundProps, "game" | "dictionary" | "act" | "tick" | "score" | "miss" | "clock" | "timeUp">) {
   const seconds = useSeconds(game)
   const roundSeconds = game.duration
+  const previous = useRef(seconds)
+  const alarm = useEffectEvent(() => {
+    if (seconds === 0) timeUp()
+    else if (seconds <= 10) clock(seconds)
+  })
+  useEffect(() => {
+    if (seconds === previous.current) return
+    previous.current = seconds
+    alarm()
+  }, [seconds])
   const countdown = Math.max(0, seconds - roundSeconds)
   const [intro] = useState(countdown > 0)
   const cue = useEffectEvent(() => tick(countdown === 0 ? 6 : 4 - countdown))
@@ -222,7 +235,13 @@ function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "gam
   </section>
 }
 
-export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, ready }: RoundProps) {
+export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, clock, timeUp, fanfare, ready }: RoundProps) {
+  const phase = useRef(game.phase)
+  const finish = useEffectEvent(() => fanfare())
+  useEffect(() => {
+    if (phase.current !== "results" && game.phase === "results") finish()
+    phase.current = game.phase
+  }, [game.phase])
   if (game.phase === "results") return <Results game={game} act={act} leave={leave} lobby={lobby} busy={busy} ready={ready}/>
-  return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss}/>
+  return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss} clock={clock} timeUp={timeUp}/>
 }

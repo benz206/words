@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react"
 
-const traceNotes = [62, 64, 67, 69, 71, 74, 76, 79]
+const traceSteps = [0, 2, 4, 7, 9, 12, 14, 16]
+const soundNames = ["pop", "correct", "bonus", "wrong", "tick", "buzzer", "success"] as const
+type Sound = typeof soundNames[number]
 const bassNotes = [43, 40, 48, 50]
 const melody = [
   [67, 71, 74, 69], [64, 67, 71, 74],
@@ -50,16 +52,46 @@ function pluck(ctx: AudioContext, output: AudioNode, at: number, note: number, v
   partial(2.72, volume * 0.34, duration * 0.32, "sine")
 }
 
+async function loadSounds(ctx: AudioContext, buffers: Map<Sound, AudioBuffer>) {
+  await Promise.all(soundNames.map(async name => {
+    const response = await fetch(`/sounds/${name}.mp3`)
+    if (!response.ok) throw new Error(`Couldn't load the ${name} sound: HTTP ${response.status}`)
+    buffers.set(name, await ctx.decodeAudioData(await response.arrayBuffer()))
+  }))
+}
+
 export function useGameAudio(playing: boolean) {
   const sound = usePreference("sound", true)
   const music = usePreference("music", false)
   const context = useRef<AudioContext | null>(null)
+  const buffers = useRef(new Map<Sound, AudioBuffer>())
+  const quiet = useRef(0)
 
   function unlock() {
     if (document.hidden || !window.AudioContext) return null
-    const ctx = context.current ??= new AudioContext({ latencyHint: "interactive" })
+    if (!context.current) {
+      context.current = new AudioContext({ latencyHint: "interactive" })
+      void loadSounds(context.current, buffers.current)
+    }
+    const ctx = context.current
     if (ctx.state !== "running") void ctx.resume()
     return ctx
+  }
+
+  function running() {
+    const ctx = context.current
+    return sound.enabled && ctx?.state === "running" && !document.hidden ? ctx : null
+  }
+
+  function play(ctx: AudioContext, name: Sound, at = ctx.currentTime, rate = 1) {
+    const buffer = buffers.current.get(name)
+    if (!buffer) return at
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = rate
+    source.connect(ctx.destination)
+    source.start(at)
+    return at + buffer.duration / rate
   }
 
   useEffect(() => {
@@ -123,30 +155,37 @@ export function useGameAudio(playing: boolean) {
   function tick(step: number) {
     const ctx = unlock()
     if (!sound.enabled || !ctx) return
-    const note = traceNotes[(Math.max(1, step) - 1) % traceNotes.length]
-    pluck(ctx, ctx.destination, ctx.currentTime, note, 0.068, 0.115)
+    const semitones = traceSteps[Math.min(Math.max(1, step), traceSteps.length) - 1]
+    play(ctx, "pop", ctx.currentTime, 2 ** (semitones / 12))
   }
 
   function score(length: number) {
     const ctx = unlock()
-    if (!sound.enabled || !ctx) return
-    const notes = [67, 74]
-    if (length >= 5) notes.splice(1, 0, 71)
-    if (length >= 7) notes.push(79)
-    if (length >= 9) notes.push(83)
-    const now = ctx.currentTime
-    notes.forEach((note, index) => {
-      pluck(ctx, ctx.destination, now + index * 0.035, note, 0.07, 0.18)
-    })
+    if (sound.enabled && ctx) play(ctx, length >= 6 ? "bonus" : "correct")
   }
 
   function miss() {
     const ctx = unlock()
-    if (sound.enabled && ctx) pluck(ctx, ctx.destination, ctx.currentTime, 43, 0.055, 0.095)
+    if (sound.enabled && ctx) play(ctx, "wrong")
+  }
+
+  function clock(seconds: number) {
+    const ctx = running()
+    if (ctx) play(ctx, "tick", ctx.currentTime, seconds <= 3 ? 1.25 : 1)
+  }
+
+  function timeUp() {
+    const ctx = running()
+    if (ctx) quiet.current = play(ctx, "buzzer")
+  }
+
+  function fanfare() {
+    const ctx = running()
+    if (ctx) play(ctx, "success", Math.max(ctx.currentTime, quiet.current))
   }
 
   return {
-    sound: sound.enabled, music: music.enabled, unlock, tick, score, miss,
+    sound: sound.enabled, music: music.enabled, unlock, tick, score, miss, clock, timeUp, fanfare,
     toggleSound() { unlock(); sound.toggle() },
     toggleMusic() { unlock(); music.toggle() },
   }

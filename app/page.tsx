@@ -566,7 +566,8 @@ export default function Home() {
         transfer={playerId => act("transfer", { playerId })}
         results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
       {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
-        tick={audio.tick} score={audio.score} miss={audio.miss} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
+        tick={audio.tick} score={audio.score} miss={audio.miss}
+        clock={audio.clock} timeUp={audio.timeUp} fanfare={audio.fanfare} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
     {pausedRoom && !panel && <Dialog title="Room paused" close={resume}>
       <p>Updates paused after two minutes of inactivity. Your seat may have expired.</p>
