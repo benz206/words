@@ -433,6 +433,12 @@ export default function Home() {
   }, [transport, waiting, pausedRoom, seats])
 
   useEffect(() => {
+    if (transport !== "live" || remaining === null) return
+    const timeout = window.setTimeout(() => setTransport("reconnecting"), remaining + 1500)
+    return () => window.clearTimeout(timeout)
+  }, [transport, remaining])
+
+  useEffect(() => {
     if (transport !== "reconnecting" && transport !== "restoring") return
     let stopped = false
     let running = false
