@@ -107,8 +107,20 @@
   font-weight: 780;
 }
 
-.round-view:not(.round-results) .board:not([data-feedback=accepted]) .tile.selected {
-  margin: 3%;
+.round-view:not(.round-results) .round-board-column > .board .tile { position: relative }
+
+.round-view:not(.round-results) .round-board-column > .board .tile::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * clamp(1.6px, .63cqi, 3px));
+  border: inherit;
+  border-radius: inherit;
+  background: inherit;
+  box-shadow: inherit;
+}
+
+.round-view:not(.round-results) .round-board-column > .board:not([data-feedback=accepted]) .tile.selected::after {
+  scale: 1.045;
 }
 
 .round-view:not(.round-results) .round-trace {
@@ -194,6 +206,15 @@
   color: #a4102c;
 }
 
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .round-sidebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -246,15 +267,8 @@
   to { opacity: 0 }
 }
 
-@keyframes draw-segment {
-  from { stroke-dashoffset: 1 }
-  to { stroke-dashoffset: 0 }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .round-view:not(.round-results) .tile { transition: margin 65ms ease-out }
-  .tiles g polyline { animation: draw-segment 55ms ease-out }
-  .tiles g polyline:last-child { stroke-dasharray: 1 2 }
+  .round-view:not(.round-results) .round-board-column > .board .tile::after { transition: scale 65ms ease-out }
   .countdown strong { animation: count-in 200ms ease-out }
   [data-intro=true] > .board .tile { animation: flip-open 205ms ease-out backwards }
   [data-intro=true] > .board .tile:nth-child(4n+2) { animation-delay: 16ms }
