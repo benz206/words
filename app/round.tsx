@@ -54,37 +54,22 @@ function Timer({ seconds }: { seconds: number }) {
   </div>
 }
 
-function Pager({ page, pages, change }: { page: number; pages: number; change: (next: number) => void }) {
-  if (pages < 2) return null
-  return <div className="round-pager">
-    <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => change(page - 1)}><Icon name="left"/></button>
-    <span>{page + 1} / {pages}</span>
-    <button type="button" aria-label="Next page" disabled={page + 1 >= pages} onClick={() => change(page + 1)}><Icon name="right"/></button>
-  </div>
-}
-
 function Rankings({ game }: { game: GameView }) {
-  const [page, setPage] = useState(0)
   const players = [...game.players].sort((left, right) => right.score - left.score)
   const winners = game.phase === "results" ? roundWinners(players) : []
-  const pages = Math.ceil(players.length / 3)
-  const current = Math.min(page, Math.max(0, pages - 1))
-  return <>
-    <ol className="round-ranks">
-      {players.slice(current * 3, current * 3 + 3).map(player => <li key={player.id}>
-        <span className="round-place" data-winner={winners.includes(player)}>{players.findIndex(item => item.score === player.score) + 1}</span>
-        <span className="round-player" title={player.name}>
-          {player.id === game.hostId && <Crown/>}
-          <bdi className="truncate">{player.name}</bdi>
-          {player.id === game.youId && <small>(you)</small>}
-        </span>
-        <Wins count={player.wins}/>
-        <small>{player.wordCount} {player.wordCount === 1 ? "word" : "words"}</small>
-        <strong>{player.score.toLocaleString("en-US")} <small>pts</small></strong>
-      </li>)}
-    </ol>
-    <Pager page={current} pages={pages} change={setPage}/>
-  </>
+  return <ol className="round-ranks">
+    {players.map(player => <li key={player.id} data-you={player.id === game.youId}>
+      <span className="round-place" data-winner={winners.includes(player)}>{players.findIndex(item => item.score === player.score) + 1}</span>
+      <span className="round-player" title={player.name}>
+        {player.id === game.hostId && <Crown/>}
+        <bdi className="truncate">{player.name}</bdi>
+        {player.id === game.youId && <small>(you)</small>}
+      </span>
+      <Wins count={player.wins}/>
+      <small>{player.wordCount} {player.wordCount === 1 ? "word" : "words"}</small>
+      <strong>{player.score.toLocaleString("en-US")} <small>pts</small></strong>
+    </li>)}
+  </ol>
 }
 
 const RoundPanel = memo(function RoundPanel({ game, select, selected }: {
@@ -95,33 +80,23 @@ const RoundPanel = memo(function RoundPanel({ game, select, selected }: {
   const results = game.phase === "results"
   const multi = game.mode === "multi"
   const [view, setView] = useState<"words" | "ranks">(multi ? "ranks" : "words")
-  const [page, setPage] = useState(0)
   const words = results ? game.solutions.map(solution => solution.word) : [...game.found].reverse()
-  const visible = words.slice(page * 6, page * 6 + 6)
-  const pages = Math.ceil(words.length / 6)
   const title = results ? "All words" : "Your words"
-
-  function change(next: number) {
-    setPage(next)
-    const first = words[next * 6]
-    if (first) select?.(first)
-  }
 
   return <section className="round-panel">
     {multi ? <div className="round-tabs" aria-label="Round stats">
       <button type="button" aria-pressed={view === "ranks"} onClick={() => setView("ranks")}>Leaderboard</button>
       <button type="button" aria-pressed={view === "words"} onClick={() => setView("words")}>{title}</button>
     </div> : <header className="round-panel-title"><h2>{title}</h2><span>{words.length}</span></header>}
-    {view === "ranks" ? <Rankings game={game}/> : <>
-      {visible.length > 0 ? <ul className="round-words">
-        {visible.map(word => <li key={word}>
-          {results ? <button type="button" title={word} aria-pressed={selected === word} onClick={() => select?.(word)}>
-            <span>{word}</span>{game.found.includes(word) && <Icon name="check"/>}
-          </button> : <span title={word}>{word}</span>}
-        </li>)}
-      </ul> : <div className="round-empty">Trace a word to add it here.</div>}
-      <Pager page={page} pages={pages} change={change}/>
-    </>}
+    {view === "ranks" && <Rankings game={game}/>}
+    {view === "words" && words.length === 0 && <div className="round-empty">Trace a word to add it here.</div>}
+    {view === "words" && words.length > 0 && <ul className="round-words">
+      {words.map(word => <li key={word}>
+        {results ? <button type="button" title={word} aria-pressed={selected === word} onClick={() => select?.(word)}>
+          <span>{word}</span>{game.found.includes(word) && <Icon name="check"/>}
+        </button> : <span title={word}>{word}</span>}
+      </li>)}
+    </ul>}
   </section>
 })
 
