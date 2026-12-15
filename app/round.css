@@ -10,7 +10,6 @@
 .round-tabs,
 .round-actions,
 .round-trace,
-.round-pager,
 .round-ranks li {
   display: flex;
   align-items: center;
@@ -309,8 +308,7 @@
 }
 
 .round-tabs button,
-.round-words button,
-.round-pager button {
+.round-words button {
   border: 1.5px solid transparent;
   color: inherit;
   font: inherit;
@@ -335,6 +333,9 @@
   padding: 0;
   margin: 12px 0 0;
   list-style: none;
+  max-height: max(100px, calc(var(--board-size) - 240px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .round-words {
@@ -382,6 +383,12 @@
   white-space: nowrap;
 }
 
+.round-ranks li[data-you=true] {
+  position: sticky;
+  inset-block: 0;
+  background: var(--paper);
+}
+
 .round-ranks small {
   font-size: 12px;
 }
@@ -403,33 +410,6 @@
 .round-empty {
   padding: 18px 0 4px;
   font-size: 14px;
-}
-
-.round-pager {
-  justify-content: center;
-  gap: 12px;
-  margin-top: 12px;
-  font-size: 13px;
-}
-
-.round-pager button {
-  display: grid;
-  width: 30px;
-  height: 28px;
-  place-items: center;
-  border-color: var(--ink);
-  border-radius: 7px;
-  background: var(--paper);
-}
-
-.round-pager button:disabled {
-  opacity: .3;
-  cursor: default;
-}
-
-.round-pager svg {
-  width: 16px;
-  height: 16px;
 }
 
 .round-actions {
@@ -550,15 +530,6 @@
     gap: 5px;
   }
 
-  .round-pager {
-    justify-content: flex-end;
-    margin-top: 5px;
-  }
-
-  .round-pager button {
-    height: 24px;
-  }
-
   .round-empty {
     padding: 8px 0 2px;
   }
@@ -631,8 +602,7 @@
   .round-results .round-heading { display: none }
 
   .round-ranks,
-  .round-words,
-  .round-pager {
+  .round-words {
     margin-top: 4px;
   }
 
@@ -653,7 +623,6 @@
 }
 
 @media (max-height: 360px) {
-  .round-pager button { height: 22px }
   .round-ranks li { padding: 0 }
   .round-score, .round-panel { padding-block: 4px }
 }
