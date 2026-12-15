@@ -355,17 +355,24 @@ export default function Home() {
   }
 
   const poll = useEffectEvent(() => act("poll"))
-  const signedOut = useEffectEvent(() => {
+  const dropConnection = useEffectEvent(() => {
     if (!session.current || !socket.current) return
     disconnect()
     setTransport("reconnecting")
   })
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === "signout") signedOut()
+      if (event.key === "signout") dropConnection()
+    }
+    function hide() {
+      dropConnection()
     }
     window.addEventListener("storage", sync)
-    return () => window.removeEventListener("storage", sync)
+    window.addEventListener("pagehide", hide)
+    return () => {
+      window.removeEventListener("storage", sync)
+      window.removeEventListener("pagehide", hide)
+    }
   }, [])
   const retryJoin = useEffectEvent(() => {
     setJoinAt(null)
