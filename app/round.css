@@ -624,6 +624,7 @@
 
 @media (max-height: 360px) {
   .round-ranks li { padding: 0 }
+  .round-ranks, .round-words { max-height: 84px }
   .round-score, .round-panel { padding-block: 4px }
 }
 
