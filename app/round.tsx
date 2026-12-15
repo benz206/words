@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { Crown, Icon, Wins } from "./art"
 import { Board, useTrace, type Verdict } from "./board"
+import { Confetti } from "./confetti"
 import { previewScore, roundWinners, scoreWord, type GameView } from "./game"
 import "./round.css"
 
@@ -86,7 +87,7 @@ function Rankings({ game }: { game: GameView }) {
   </>
 }
 
-function RoundPanel({ game, select, selected }: {
+const RoundPanel = memo(function RoundPanel({ game, select, selected }: {
   game: GameView
   select?: (word: string) => void
   selected?: string
@@ -122,9 +123,9 @@ function RoundPanel({ game, select, selected }: {
       <Pager page={page} pages={pages} change={change}/>
     </>}
   </section>
-}
+})
 
-function Score({ game }: { game: GameView }) {
+const Score = memo(function Score({ game }: { game: GameView }) {
   const score = game.players.find(player => player.id === game.youId)?.score
   const count = game.found.length === 1 ? "1 word" : game.found.length + " words"
   return <div className="round-score">
@@ -132,7 +133,7 @@ function Score({ game }: { game: GameView }) {
     <strong key={score}>{score?.toLocaleString("en-US") ?? "—"} <small>pts</small></strong>
     {game.phase === "results" && <p>You found {game.found.length} of {game.solutions.length} words</p>}
   </div>
-}
+})
 
 function Playing({ game, dictionary, act, tick, score, miss, clock, timeUp }: Pick<RoundProps, "game" | "dictionary" | "act" | "tick" | "score" | "miss" | "clock" | "timeUp">) {
   const seconds = useSeconds(game)
@@ -154,7 +155,7 @@ function Playing({ game, dictionary, act, tick, score, miss, clock, timeUp }: Pi
     if (intro && countdown <= 3) cue()
   }, [intro, countdown])
   const { pending, ...board } = useTrace(game, dictionary, path => act("submit", { path }), tick, miss, score)
-  const display = previewScore(game, pending)
+  const display = useMemo(() => previewScore(game, pending), [game, pending])
   const { trace } = board
   const solo = game.mode === "solo"
   const earned = board.earned && trace
@@ -237,11 +238,18 @@ function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "gam
 
 export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, clock, timeUp, fanfare, ready }: RoundProps) {
   const phase = useRef(game.phase)
+  const [watched] = useState(game.phase !== "results")
   const finish = useEffectEvent(() => fanfare())
   useEffect(() => {
     if (phase.current !== "results" && game.phase === "results") finish()
     phase.current = game.phase
   }, [game.phase])
-  if (game.phase === "results") return <Results game={game} act={act} leave={leave} lobby={lobby} busy={busy} ready={ready}/>
+  if (game.phase === "results") {
+    const won = roundWinners(game.players).some(player => player.id === game.youId)
+    return <>
+      <Results game={game} act={act} leave={leave} lobby={lobby} busy={busy} ready={ready}/>
+      {watched && won && <Confetti/>}
+    </>
+  }
   return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss} clock={clock} timeUp={timeUp}/>
 }

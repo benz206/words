@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { flushSync } from "react-dom"
 import { adjacent, wordProblem, type GameView } from "./game"
 
 const preview = "PLAYRUZEBITZNGOS".split("")
@@ -46,9 +47,77 @@ export function crossedTiles(from: Point, to: Point, size = 4, via: Point[] = []
   return tiles
 }
 
+const settleMs = 80
+
+type Joint = { cell: number; from: Point; since: number }
+type Line = { joints: Joint[]; spurs: Joint[] }
+
+export const emptyLine: Line = { joints: [], spurs: [] }
+
+function center(cell: number, size: number): Point {
+  return { x: cell % size + 0.5, y: Math.floor(cell / size) + 0.5 }
+}
+
+function nearest(point: Point, start: Point, end: Point): Point {
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)
+  const amount = Math.min(1, Math.max(0, along))
+  return { x: start.x + dx * amount, y: start.y + dy * amount }
+}
+
+function settle({ from, since }: Joint, to: Point, now: number): Point {
+  const left = 1 - Math.min(1, (now - since) / settleMs)
+  const amount = 1 - left * left
+  return { x: from.x + (to.x - from.x) * amount, y: from.y + (to.y - from.y) * amount }
+}
+
+export function linePoints({ joints, spurs }: Line, size: number, now: number, tail?: Point): Point[] {
+  const points = joints.map(joint => settle(joint, center(joint.cell, size), now))
+  const last = points.at(-1)
+  if (!last || !tail) return points
+  return [...points, ...spurs.map(spur => settle(spur, nearest(spur.from, last, tail), now)), tail]
+}
+
+export function followPath(line: Line, path: number[], size: number, now: number, tail?: Point): Line {
+  const points = linePoints(line, size, now)
+  const split = line.joints.findIndex((joint, i) => joint.cell !== path[i])
+  const kept = split === -1 ? line.joints.length : split
+  const start = points.slice(0, kept).at(-1)
+  const added = path.slice(kept).map(cell => {
+    const to = center(cell, size)
+    return { cell, from: start && tail ? nearest(to, start, tail) : to, since: now }
+  })
+  const dropped = line.joints.slice(kept).map(({ cell }, i) => ({ cell, from: points[kept + i], since: now }))
+  return { joints: [...line.joints.slice(0, kept), ...added], spurs: added.length ? [] : dropped }
+}
+
+function svgPoints(points: Point[]) {
+  return points.map(({ x, y }) => `${x * 100},${y * 100}`).join(" ")
+}
+
+function draw(strokes: SVGGElement | null, line: Line, size: number, tail?: Point) {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const points = svgPoints(linePoints(line, size, still ? Infinity : performance.now(), tail))
+  for (const stroke of strokes?.children ?? []) stroke.setAttribute("points", points)
+}
+
 export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
   const size = Math.sqrt(letters.length)
-  const pointer = useRef<{ id: number; rect: DOMRect; previous: Point } | null>(null)
+  const pointer = useRef<{ id: number; rect: DOMRect; position: Point } | null>(null)
+  const line = useRef(emptyLine)
+  const strokes = useRef<SVGGElement>(null)
+  useLayoutEffect(() => {
+    const started = performance.now()
+    line.current = followPath(line.current, path, size, started, pointer.current?.position)
+    let frame: number
+    function animate() {
+      draw(strokes.current, line.current, size, pointer.current?.position)
+      if (performance.now() - started < settleMs) frame = requestAnimationFrame(animate)
+    }
+    animate()
+    return () => cancelAnimationFrame(frame)
+  }, [path, size])
   function boardPoint(event: { clientX: number; clientY: number }, rect: DOMRect) {
     return { x: (event.clientX - rect.left) / rect.width * size, y: (event.clientY - rect.top) / rect.height * size }
   }
@@ -58,8 +127,12 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
     const point = boardPoint(event, active.rect)
     const samples = event.nativeEvent.getCoalescedEvents?.() ?? []
     const via = samples.map(sample => boardPoint(sample, active.rect))
-    for (const index of crossedTiles(active.previous, point, size, via)) add?.(index)
-    active.previous = point
+    const crossed = crossedTiles(active.position, point, size, via)
+    active.position = point
+    if (add && crossed.length) flushSync(() => {
+      for (const index of crossed) add(index)
+    })
+    draw(strokes.current, line.current, size, point)
   }
   function cancel(event: PointerEvent<HTMLDivElement>) {
     if (pointer.current?.id !== event.pointerId) return
@@ -67,17 +140,13 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
     reset?.()
   }
 
-  const points = path.map(cell => `${cell % size * 100 + 50},${Math.floor(cell / size) * 100 + 50}`)
-  const segments = points.slice(1).map((end, i) => (
-    <polyline key={end} points={`${points[i]} ${end}`} pathLength="1"/>
-  ))
-
   return <div className="board" data-size={size} data-feedback={feedback}>
     <div className="tiles"
       onPointerDown={event => {
         if (!add || pointer.current || event.button !== 0 || !event.isPrimary) return
         const rect = event.currentTarget.getBoundingClientRect()
-        pointer.current = { id: event.pointerId, rect, previous: boardPoint(event, rect) }
+        pointer.current = { id: event.pointerId, rect, position: boardPoint(event, rect) }
+        line.current = emptyLine
         event.currentTarget.setPointerCapture(event.pointerId)
         reset?.()
         if (event.target instanceof Element) {
@@ -90,6 +159,7 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
         if (event.pointerId !== pointer.current?.id) return
         trace(event)
         pointer.current = null
+        draw(strokes.current, line.current, size)
         finish?.()
       }}
       onPointerCancel={cancel}
@@ -98,10 +168,10 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
         <span>{letter}</span>
       </div>)}
       <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
-        {add ? <>
-          <g stroke={feedback ? "none" : "#101014"} strokeWidth="18">{segments}</g>
-          <g stroke="var(--link)" strokeWidth="13">{segments}</g>
-        </> : <polyline points={points.join(" ")} stroke="var(--link)" strokeWidth="20"/>}
+        {add ? <g ref={strokes}>
+          <polyline stroke={feedback ? "none" : "#101014"} strokeWidth="18"/>
+          <polyline stroke="var(--link)" strokeWidth="13"/>
+        </g> : <polyline points={svgPoints(path.map(cell => center(cell, size)))} stroke="var(--link)" strokeWidth="20"/>}
       </svg>
     </div>
   </div>
@@ -179,6 +249,7 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
     if (result.feedback === "accepted" && !dictionary) reward(word)
     if (!dictionary || result.feedback === "rejected") show(result)
   }
+  const known = useMemo(() => pending.filter(word => dictionary?.has(word)), [pending, dictionary])
   const trace = verdict?.word ?? spelling(path)
   let feedback: BoardProps["feedback"] = verdict?.feedback
   if (!verdict && path.length) {
@@ -188,5 +259,5 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
   const rejection = verdict?.feedback === "rejected" ? verdict.reason : ""
   const earned = feedback === "ready" || feedback === "accepted"
   return { letters, path, add, finish, reset, trace, feedback: path.length ? feedback : undefined,
-    rejection, pending: pending.filter(word => dictionary?.has(word)), earned }
+    rejection, pending: known, earned }
 }
