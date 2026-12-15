@@ -67,6 +67,9 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
     dialog?.showModal()
     return () => dialog?.close()
   }, [])
+  useEffect(() => {
+    ref.current?.querySelector<HTMLInputElement>("input:placeholder-shown")?.focus()
+  }, [title])
   return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); close() }}
     onClick={e => { if (e.target === e.currentTarget) close() }}>
     <div className="panel">
