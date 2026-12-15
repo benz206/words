@@ -26,13 +26,19 @@ After the round, select any word in **All words** to see its path. Previews, sco
 | --- | --- | --- |
 | ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Profile with lifetime stats and a friends list](screenshots/profile.png) |
 
+## Join a public room
+
+Choose **Public rooms**, enter a name, and pick a room. Each one shows its board size, round time, player count, and whether it’s waiting or how long its round has left. Pick a room mid-round to join when the round ends.
+
+Rooms are private unless you select **List this room publicly** when you create one. The leader can switch a room between **Private** and **Public** between rounds without clearing the ready checks. The list never shows player names or full rooms.
+
 ## Add friends
 
 Sign in and open [Profile](https://playwordbuzz.vercel.app/profile). Share your 10-character friend code with someone you know, or enter theirs and choose **Add friend**. The recipient can accept or decline under **Requests**. Use **Sent** to cancel a pending request. The refresh button checks for changes.
 
 Friend requests and lists show your Google display name. Your lifetime stats stay private. To play together, share a room link or four-letter room code.
 
-Between rounds, inactive tabs pause room updates after two minutes. Select **Resume** to reconnect. If your seat has expired, the room code is filled in for you.
+Between rounds, inactive tabs pause room updates after two minutes, or ten in a public room. Select **Resume** to reconnect. If your seat has expired, the room code is filled in for you.
 
 ## Run locally
 
@@ -61,9 +67,11 @@ Set both Redis variables together. To enable Google sign-in, configure Redis and
 
 Production runs one SQLite-backed Cloudflare Durable Object per room. Next.js issues a 30-second encrypted admission ticket. The room validates each path and round clock, then pushes scores over WebSockets. Signed-in players’ totals sync to Redis at round end or on departure. Guest moves never touch Redis.
 
+A second Durable Object, `Directory`, keeps the public room list. Each public room updates it when its player count, settings, or round changes, never when someone submits a word. Next.js reads the list from the Worker’s `/rooms` endpoint with its own encrypted ticket and lets the CDN cache it for two seconds. Without the Worker, the HTTP game server keeps the list in Redis or memory.
+
 For local WebSocket testing, use a fresh development key in both `.env` and `worker/.dev.vars`. Set `APP_ORIGIN=http://localhost:3000` in `worker/.dev.vars` and `ROOM_SOCKET=ws://127.0.0.1:8787` in `.env`. Run `bunx wrangler dev --config worker/wrangler.jsonc` alongside Next.js. Leaving both room variables unset uses the HTTP game server.
 
-Vercel deploys Next.js from `main`. Deploy Worker changes separately with `bunx wrangler deploy --config worker/wrangler.jsonc`. The Worker needs only its app origin and room key. Keep Redis credentials on Next.js.
+Vercel deploys Next.js from `main`. Deploy Worker changes separately with `bunx wrangler deploy --config worker/wrangler.jsonc`. Deploy the Worker before merging a Next.js change that depends on it. Public rooms need this order because the list stays unavailable and new rooms stay private until the Worker’s `v2` migration creates `Directory`. The Worker needs only its app origin and room key. Keep Redis credentials on Next.js.
 
 Choose **Sign in** at the top right before playing. Open **Profile** to see lifetime points, words found, rounds finished, and multiplayer wins across devices. Guest games stay separate. Existing profiles keep their points and words. Rounds and wins start counting when the new counters are deployed.
 

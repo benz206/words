@@ -7,6 +7,7 @@ const icons = {
   person: <><circle cx="12" cy="7" r="4"/><path d="M4 21v-1c0-8 16-8 16 0v1Z"/></>,
   play: <path d="M6 4.75Q6 2.6 8.1 3.7L20 10.9q1.7 1.1 0 2.2L8.1 20.3Q6 21.4 6 19.25Z" fill="currentColor"/>,
   group: <><circle cx="9" cy="7" r="4" fill="currentColor"/><path d="M2 20v-1c0-7 14-7 14 0v1ZM16 4c4 0 4 6 0 6m2 4q4 1 4 6h-2" fill="currentColor"/></>,
+  globe: <><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c-6 5.5-6 13.5 0 19 6-5.5 6-13.5 0-19Z"/></>,
   join: <path d="M13 3h6q2 0 2 2v14q0 2-2 2h-6M3 12h12m-5-5 5 5-5 5"/>,
   palette: <><path d="M21.5 11.5c0-5-4-9-9.5-9S2.5 6.7 2.5 12a9.5 9.5 0 0 0 9.5 9.5c4 0 1-4 3.2-5.6s6.3.6 6.3-4.4Z"/><path d="M7.2 12h.1m1.6-4h.1m4.2-1h.1m3.6 3h.1" strokeWidth="3"/></>,
   sound: <><path d="M3 9h4l5-5v16l-5-5H3Z" fill="currentColor"/><path d="M16 9q3 3 0 6m3-9q6 6 0 12"/></>,

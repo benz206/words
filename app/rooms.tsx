@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react"
+import type { RoomListing } from "./game"
+
+function TimeLeft({ endsAt, duration }: { endsAt: number; duration: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.min(duration, Math.max(0, Math.ceil((endsAt - now) / 1000)))
+  return <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} left</>
+}
+
+export function PublicRooms({ busy, join, create }: {
+  busy: boolean
+  join: (code: string) => void
+  create: () => void
+}) {
+  const [rooms, setRooms] = useState<RoomListing[]>()
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let running = false
+    async function refresh() {
+      if (running || document.hidden) return
+      running = true
+      try {
+        const response = await fetch("/api/rooms", {
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        })
+        if (!response.ok) throw new Error(`Public rooms answered ${response.status}`)
+        const data: { rooms: RoomListing[] } = await response.json()
+        setRooms(data.rooms)
+        setFailed(false)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        console.warn("Could not load public rooms.", error)
+        setFailed(true)
+      } finally {
+        running = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 5000)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [])
+
+  return <>
+    {failed && <p role="alert">Couldn’t load public rooms. Trying again…</p>}
+    {!rooms && !failed && <p role="status">Looking for public rooms…</p>}
+    {rooms?.length === 0 && !failed && <>
+      <p role="status">No public rooms right now</p>
+      <button type="button" className="btn primary" disabled={busy} onClick={create}>Create a public room</button>
+    </>}
+    {rooms && rooms.length > 0 && <ul className="room-list" aria-label="Public rooms">
+      {rooms.map(room => <li key={room.code}>
+        <button type="button" disabled={busy} onClick={event => {
+          if (event.currentTarget.form?.reportValidity()) join(room.code)
+        }}>
+          <strong>{room.size} × {room.size} · {room.duration} sec</strong>
+          <small>{room.players}/8 players</small>
+          <span data-waiting={room.endsAt === null}>
+            {room.endsAt === null ? "Waiting" : <TimeLeft endsAt={room.endsAt} duration={room.duration}/>}
+          </span>
+        </button>
+      </li>)}
+    </ul>}
+  </>
+}

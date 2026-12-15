@@ -1,5 +1,5 @@
 import type { Redis } from "@upstash/redis";
-import type { GameView, PlayerView } from "../../game.ts";
+import type { GameView, PlayerView, RoomListing } from "../../game.ts";
 
 export type Player = PlayerView & {
   token: string;
@@ -20,6 +20,7 @@ export type Room = {
   settingsRevision: number;
   size: number;
   duration: number;
+  isPublic: boolean;
   mode: GameView["mode"];
   hostId: string;
   players: Player[];
@@ -29,26 +30,54 @@ export type Room = {
 
 export type Credit = { userId: string; stats: { points: number; words: 1 } | { rounds: 1; wins: number } };
 
+export type Listed = { listing: RoomListing; expires: number };
+
 const lifetimeSeconds = 2 * 60 * 60;
+const publicKey = "wordbuzz:public";
+
+const publish = `
+if ARGV[2] == "" then
+  redis.call("HDEL", KEYS[2], ARGV[1])
+else
+  redis.call("HSET", KEYS[2], ARGV[1], ARGV[2])
+end`;
+
+const createRoom = `
+if not redis.call("SET", KEYS[1], ARGV[3], "NX", "EX", ARGV[4]) then return 0 end
+${publish}
+return 1`;
 
 const updateRoom = `
 local current = redis.call("GET", KEYS[1])
-if not current or cjson.decode(current).version ~= ARGV[1] then return 0 end
-if ARGV[2] == "" then
+if not current or cjson.decode(current).version ~= ARGV[5] then return 0 end
+if ARGV[3] == "" then
   redis.call("DEL", KEYS[1])
 else
-  redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
+  redis.call("SET", KEYS[1], ARGV[3], "EX", ARGV[4])
 end
-for i = 2, #KEYS do
-  local stats = cjson.decode(ARGV[i + 2])
+${publish}
+for i = 3, #KEYS do
+  local stats = cjson.decode(ARGV[i + 3])
   for field, increment in pairs(stats) do
     redis.call("HINCRBY", KEYS[i], field, increment)
   end
 end
 return 1`;
 
+const listRooms = `
+local entries = redis.call("HGETALL", KEYS[1])
+local current = {}
+for i = 1, #entries, 2 do
+  if cjson.decode(entries[i + 1]).expires > tonumber(ARGV[1]) then
+    table.insert(current, entries[i + 1])
+  else
+    redis.call("HDEL", KEYS[1], entries[i])
+  end
+end
+return current`;
+
 export class Rooms {
-  private readonly local = new Map<string, { room: Room; expires: number }>();
+  private readonly local = new Map<string, { room: Room; listed: Listed | null; expires: number }>();
   private lastCleanup = 0;
 
   constructor(private readonly redis?: Redis) {}
@@ -60,9 +89,19 @@ export class Rooms {
     return structuredClone(entry.room);
   }
 
-  async create(room: Room, now: number) {
+  async list(now: number): Promise<RoomListing[]> {
+    const entries = this.redis
+      ? await this.redis.eval<number[], Listed[]>(listRooms, [publicKey], [now])
+      : Array.from(this.local.values(), entry => entry.listed);
+    return entries.flatMap(entry => entry && entry.expires > now ? entry.listing : []);
+  }
+
+  async create(room: Room, listed: Listed | null, now: number) {
     if (this.redis) {
-      return (await this.redis.set(`wordbuzz:room:${room.code}`, room, { nx: true, ex: lifetimeSeconds })) === "OK";
+      const result = await this.redis.eval(createRoom, [`wordbuzz:room:${room.code}`, publicKey], [
+        room.code, listed ?? "", room, lifetimeSeconds,
+      ]);
+      return result === 1;
     }
     if (now - this.lastCleanup >= 60_000) {
       for (const [code, entry] of this.local) {
@@ -72,21 +111,21 @@ export class Rooms {
     }
     const entry = this.local.get(room.code);
     if (entry && entry.expires > now) return false;
-    this.local.set(room.code, { room, expires: now + lifetimeSeconds * 1000 });
+    this.local.set(room.code, { room, listed, expires: now + lifetimeSeconds * 1000 });
     return true;
   }
 
-  async update(room: Room, previous: string, now: number, credits: Credit[]) {
+  async update(room: Room, listed: Listed | null, previous: string, now: number, credits: Credit[]) {
     if (this.redis) {
-      const keys = [`wordbuzz:room:${room.code}`, ...credits.map(credit => `wordbuzz:profile:${credit.userId}`)];
+      const keys = [`wordbuzz:room:${room.code}`, publicKey, ...credits.map(credit => `wordbuzz:profile:${credit.userId}`)];
       const result = await this.redis.eval(updateRoom, keys, [
-        previous, room.players.length ? room : "", lifetimeSeconds, ...credits.map(credit => credit.stats),
+        room.code, listed ?? "", room.players.length ? room : "", lifetimeSeconds, previous, ...credits.map(credit => credit.stats),
       ]);
       return result === 1;
     }
     const entry = this.local.get(room.code);
     if (!entry || entry.expires <= now || entry.room.version !== previous) return false;
-    if (room.players.length) this.local.set(room.code, { room, expires: now + lifetimeSeconds * 1000 });
+    if (room.players.length) this.local.set(room.code, { room, listed, expires: now + lifetimeSeconds * 1000 });
     else this.local.delete(room.code);
     return true;
   }

@@ -2,10 +2,9 @@ import type { NextRequest } from "next/server";
 import { userId } from "../../../lib/auth";
 import { limit } from "../../../lib/rate-limit";
 import { redis } from "../../../lib/redis";
-import { GameError, GameStore } from "./engine";
+import { GameError } from "./engine";
 import { admit } from "./admission";
-
-const games = new GameStore(redis);
+import { games } from "./games";
 
 export async function POST(request: NextRequest) {
   const socket = process.env.ROOM_SOCKET;

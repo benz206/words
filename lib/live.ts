@@ -1,6 +1,6 @@
 import { base64url, EncryptJWT, errors, jwtDecrypt } from "jose"
 
-type Purpose = "wordbuzz-room" | "wordbuzz-stats"
+type Purpose = "wordbuzz-room" | "wordbuzz-rooms" | "wordbuzz-stats"
 
 export function seal(secret: string, audience: Purpose, payload: Record<string, unknown>) {
   return new EncryptJWT(payload)
