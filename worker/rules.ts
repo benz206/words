@@ -1,5 +1,6 @@
 import { GameError, isRecord } from "../app/api/game/engine"
-import type { Credit, Room } from "../app/api/game/store"
+import type { Credit, Listed, Room } from "../app/api/game/store"
+import type { RoomListing } from "../app/game"
 import type { Totals } from "../lib/live"
 
 export function batchStats(before: Room | undefined, after: Room, credits: Credit[]) {
@@ -21,6 +22,11 @@ export function batchStats(before: Room | undefined, after: Room, credits: Credi
     profile.words += player.wordCount
   }
   return [...totals.values()]
+}
+
+export function directoryChanged(published: Listed | undefined, next: RoomListing | null, expires: number) {
+  if (!published || !next) return Boolean(published) !== Boolean(next)
+  return expires - published.expires > 300_000 || JSON.stringify(published.listing) !== JSON.stringify(next)
 }
 
 export function command(message: string | ArrayBuffer) {

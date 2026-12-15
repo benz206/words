@@ -2,8 +2,8 @@ import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Redis } from "@upstash/redis";
-import { adjacent, boardSizes, roundDurations, roundWinners, scoreWord, wordFiles, type GameView, type PlayerView, type Session, type Solution } from "../../game.ts";
-import { Rooms, type Credit, type Player, type Room, type Round } from "./store.ts";
+import { adjacent, boardSizes, rankListings, roundDurations, roundWinners, scoreWord, wordFiles, type GameView, type PlayerView, type RoomListing, type Session, type Solution } from "../../game.ts";
+import { Rooms, type Credit, type Listed, type Player, type Room, type Round } from "./store.ts";
 
 type Reply = { game: GameView; session?: Session } | { ok: true };
 
@@ -136,6 +136,7 @@ export function view(room: Room, player: Player, now: number, hasResults = false
     settingsRevision: room.settingsRevision,
     size: room.size,
     duration: room.duration,
+    isPublic: room.isPublic,
     mode: room.mode,
     phase: isCountingDown(room, now) ? "countdown" : round?.phase ?? "lobby",
     round: room.number,
@@ -150,6 +151,22 @@ export function view(room: Room, player: Player, now: number, hasResults = false
     found: [...player.found],
     solutions: round?.phase === "results" && !hasResults ? solveBoard(round.board) : [],
   };
+}
+
+export function listing(room: Room): RoomListing | null {
+  const { code, size, duration, round, players } = room;
+  if (!room.isPublic || !players.length || players.length >= 8) return null;
+  return { code, players: players.length, size, duration, endsAt: round?.phase === "playing" ? round.endsAt : null };
+}
+
+function listed(room: Room): Listed | null {
+  const entry = listing(room);
+  return entry && { listing: entry, expires: Math.max(...room.players.map(player => player.lastSeen)) + 45_000 };
+}
+
+export function visibility(value: unknown) {
+  if (value !== undefined && typeof value !== "boolean") throw new GameError(400, "Choose a private or public room.");
+  return value;
 }
 
 export function playerName(name: unknown): string {
@@ -276,6 +293,7 @@ export function apply(room: Room, request: Record<string, unknown>, now: number,
         const { size, duration } = request;
         if (typeof size !== "number" || !boardSizes.includes(size)) throw new GameError(400, "Choose a supported board size.");
         if (typeof duration !== "number" || !roundDurations.includes(duration)) throw new GameError(400, "Choose a supported round time.");
+        room.isPublic = visibility(request.isPublic) ?? room.isPublic;
         if (size !== room.size || duration !== room.duration) {
           room.size = size;
           room.duration = duration;
@@ -324,10 +342,11 @@ export function roomCode() {
   return Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join("");
 }
 
-export function createRoom(code: string, solo: boolean, name: string, now: number, userId?: string) {
+export function createRoom(code: string, solo: boolean, name: string, now: number, userId?: string, isPublic = false) {
   const room: Room = {
     code, version: randomUUID(), revision: 1, mode: solo ? "solo" : "multi",
     hostId: "", players: [], number: 0, round: null, ...defaultSettings,
+    isPublic: isPublic && !solo,
   };
   if (solo) startRound(room, now);
   return { room, reply: joinRoom(room, name, now, userId) };
@@ -340,14 +359,19 @@ export class GameStore {
     this.rooms = new Rooms(redis);
   }
 
+  async list(now = Date.now()) {
+    return rankListings(await this.rooms.list(now));
+  }
+
   async dispatch(request: unknown, now = Date.now(), userId?: string): Promise<Reply> {
     if (!isRecord(request)) throw new GameError(400, "Invalid game request.");
     const action = request.action;
     if (action === "solo" || action === "create") {
       const name = playerName(request.name);
+      const isPublic = visibility(request.isPublic);
       for (;;) {
-        const { room, reply } = createRoom(roomCode(), action === "solo", name, now, userId);
-        if (await this.rooms.create(room, now)) return reply;
+        const { room, reply } = createRoom(roomCode(), action === "solo", name, now, userId, isPublic);
+        if (await this.rooms.create(room, listed(room), now)) return reply;
       }
     }
     if (typeof request.code !== "string" || !/^[a-z]{4}$/i.test(request.code.trim())) {
@@ -360,6 +384,7 @@ export class GameStore {
       room.size ??= defaultSettings.size;
       room.duration ??= defaultSettings.duration;
       room.settingsRevision ??= defaultSettings.settingsRevision;
+      room.isPublic ??= false;
       for (const player of room.players) {
         player.wins ??= 0;
         player.ready ??= false;
@@ -372,7 +397,7 @@ export class GameStore {
       if (!changed) return reply;
       room.version = randomUUID();
       room.revision++;
-      if (await this.rooms.update(room, previous, now, credits)) {
+      if (await this.rooms.update(room, listed(room), previous, now, credits)) {
         if ("game" in reply) reply.game.revision = room.revision;
         return reply;
       }

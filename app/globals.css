@@ -152,11 +152,6 @@ main > header { padding: 0 3.8vw }
   border-width: max(2px, .24cqi);
   box-shadow: 0 .4cqi var(--ink);
 }
-.actions .primary {
-  grid-column: 1 / -1;
-  min-height: 7.1cqi;
-  font-size: 2.4cqi;
-}
 .actions svg { width: 1.15em; height: 1.15em }
 .preview { grid-area: 1 / 2 / 3; position: relative; transform: rotate(5deg); pointer-events: none }
 .cursor, .burst { position: absolute; z-index: 3 }
@@ -224,6 +219,34 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
   border-radius: 12px;
 }
 .panel small { color: #585568 }
+.panel .check { display: flex; align-items: center; gap: 10px }
+.panel .check input { width: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--accent) }
+.room-list { display: grid; gap: 8px; max-height: min(44dvh, 330px); overflow-y: auto; overscroll-behavior: contain }
+.room-list button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: left;
+}
+.room-list button:active:enabled { scale: none }
+.room-list button:focus-visible { outline-offset: -5px }
+.room-list strong { font-weight: 900 }
+.room-list span {
+  grid-area: 1 / 2 / 3;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--base);
+  font-size: 14px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.room-list [data-waiting=true] { background: #9af5c8 }
 .utility.account { background: var(--base) }
 .avatar {
   display: inline-grid;
@@ -247,10 +270,9 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
   .profile-stats strong { font-size: 21px }
 }
 .lobby { width: min(94vw, 490px) }
-.room-settings, .room-settings label { display: flex; align-items: center; gap: 8px }
-.room-settings label { flex: 1; font-size: 14px }
+.room-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.room-settings label { display: grid; gap: 3px; font-size: 14px }
 .room-settings select {
-  flex: 1;
   min-width: 0;
   padding: 7px;
   border: 1.5px solid var(--ink);
@@ -284,7 +306,7 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
 .wins svg { width: 16px; height: 16px }
 .lobby .wins { margin-left: auto }
 @media (max-width: 440px) {
-  .room-settings label { gap: 4px; font-size: 13px }
+  .room-settings label { font-size: 13px }
   .room-settings select { padding-inline: 3px }
   .lobby li > * { gap: 3px; padding-inline: 5px; font-size: 14px }
   .lobby li small { font-size: 11px }
@@ -294,6 +316,7 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .lobby li > * { padding-block: 5px }
   .lobby .btn { min-height: 38px; font-size: 15px }
   .lobby .code { font-size: 32px }
+  .room-settings select { padding-block: 3px }
   .lobby .ready-count { margin-top: 4px }
 }
 .lobby-actions > :last-child { flex: 1; text-align: center }
@@ -328,7 +351,6 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .preview { grid-area: 2 / 1; width: min(83%, 35dvh); justify-self: center }
   .actions { gap: 3.5cqi 3cqi }
   .actions .btn { min-height: 14cqi; font-size: 4.4cqi; gap: 1.8cqi; border-radius: 3.4cqi; box-shadow: 0 3px var(--ink) }
-  .actions .primary { min-height: 16cqi; font-size: 5.5cqi }
 }
 @media (max-width: 520px) {
   .utility[aria-label="How to play"] { padding: 0; width: 38px }
@@ -359,8 +381,9 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
 @media (max-height: 420px) and (min-width: 550px) {
   .panel.lobby { grid-template-columns: 39% 1fr; align-items: center; column-gap: 16px; padding-block: 8px; row-gap: 5px }
   .lobby > div:nth-child(3) { grid-column: 2; grid-row: 1 / 3 }
-  .room-settings { display: grid; gap: 3px }
-  .room-settings select { padding-block: 2px }
+  .room-settings { grid-template-columns: 100%; gap: 3px }
+  .room-settings label { grid-template-columns: auto 1fr; align-items: center; gap: 8px }
+  .room-settings select { padding-block: 0 }
   .lobby .ready-count { font-size: 11px }
   .lobby-actions { grid-column: 1 / -1 }
   .lobby .invite .btn { font-size: 13px }

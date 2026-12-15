@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server"
 import { cookieToken, userId } from "../../../lib/auth"
 import { seal } from "../../../lib/live"
 import { limit } from "../../../lib/rate-limit"
-import { GameError, isRecord, playerName, roomCode } from "./engine"
+import { GameError, isRecord, playerName, roomCode, visibility } from "./engine"
 
 export async function admit(request: NextRequest, body: unknown, socket: string, secret: string) {
   const host = request.headers.get("host") ?? request.nextUrl.host
@@ -17,7 +17,7 @@ export async function admit(request: NextRequest, body: unknown, socket: string,
   if (action === "poll" && (typeof token !== "string" || !/^[a-f0-9-]{36}$/.test(token))) {
     throw new GameError(403, "Your session has ended.")
   }
-  const entry = action === "poll" ? { token } : { name: playerName(body.name) }
+  const entry = action === "poll" ? { token } : { name: playerName(body.name), isPublic: visibility(body.isPublic) }
   const limited = await limit(request, "lobby", !cookieToken(request, "session"))
   if (limited) return limited
   const ticket = await seal(secret, "wordbuzz-room", {

@@ -26,12 +26,27 @@ export function roundWinners(players: PlayerView[]) {
   return top > 0 ? players.filter(player => player.score === top) : [];
 }
 
+export type RoomListing = {
+  code: string;
+  players: number;
+  size: number;
+  duration: number;
+  endsAt: number | null;
+};
+
+export function rankListings(rooms: RoomListing[]) {
+  return rooms
+    .toSorted((a, b) => (a.endsAt ?? 0) - (b.endsAt ?? 0) || b.players - a.players || a.code.localeCompare(b.code))
+    .slice(0, 50);
+}
+
 export type GameView = {
   code: string;
   revision: number;
   settingsRevision: number;
   size: number;
   duration: number;
+  isPublic: boolean;
   mode: "solo" | "multi";
   phase: "lobby" | "countdown" | "playing" | "results";
   round: number;

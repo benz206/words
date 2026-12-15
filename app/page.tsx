@@ -8,11 +8,13 @@ import { boardSizes, roundDurations, wordFiles, type GameView, type Session } fr
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { ReadyButton, Round } from "./round"
 import { AccountButton } from "./profile"
+import { PublicRooms } from "./rooms"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
-type Panel = "How to play" | "Skins" | "Create room" | "Join room" | "Leave game?" | "Room paused"
+type Panel = "How to play" | "Skins" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
 type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
-type Settings = Pick<GameView, "size" | "duration">
+type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean }
+type Fields = { path: number[] } | { playerId: string } | { ready: boolean } | { code: string } | { isPublic: boolean } | Settings
 type Transport = "http" | "restoring" | "live" | "reconnecting"
 
 function savedRoom(): Session | null {
@@ -124,6 +126,13 @@ function Lobby({ game, start, transfer, settings, ready, results, busy }: {
           {roundDurations.map(time => <option key={time} value={time}>{time} sec</option>)}
         </select>
       </label>
+      <label>Room
+        <select value={game.isPublic ? "public" : "private"} disabled={!leader || busy}
+          onChange={event => settings({ size: game.size, duration: game.duration, isPublic: event.target.value === "public" })}>
+          <option value="private">Private</option>
+          <option value="public">Public</option>
+        </select>
+      </label>
     </div>
     <div>
       <div className="roster-heading">
@@ -166,6 +175,7 @@ export default function Home() {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
+  const [listed, setListed] = useState(false)
   const [game, setGame] = useState<GameView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
   const [transport, setTransport] = useState<Transport>("http")
@@ -186,6 +196,11 @@ export default function Home() {
   function open(next: Panel | null) {
     setError("")
     setPanel(next)
+  }
+
+  function openCreate(isPublic: boolean) {
+    setListed(isPublic)
+    open("Create room")
   }
 
   function disconnect() {
@@ -275,13 +290,14 @@ export default function Home() {
     return frame
   }
 
-  async function act(action: Action, fields?: { path: number[] } | { playerId: string } | { ready: boolean } | Settings): Promise<Verdict | void> {
+  async function act(action: Action, fields?: Fields): Promise<Verdict | void> {
     const current = session.current
     const version = generation.current
     const entering = action === "solo" || action === "create" || action === "join"
     const playerName = action === "solo" ? "You" : name
+    const target = fields && "code" in fields ? fields.code : code
     const body = entering
-      ? { action, name: playerName, code }
+      ? { action, name: playerName, code, ...fields }
       : { action, round: game?.round, settingsRevision: game?.settingsRevision, ...fields, hasResults: game?.phase === "results" }
     const blocking = action !== "poll" && action !== "submit"
     if (entering || action === "start" || action === "rematch") audio.unlock()
@@ -295,8 +311,9 @@ export default function Home() {
       const { data } = response
       if ("error" in data) {
         if (action === "join" && data.retryAfterMs) {
-          setRoomUrl(code)
-          setError("")
+          setCode(target)
+          setRoomUrl(target)
+          open("Join room")
           setJoinAt(Date.now() + data.retryAfterMs)
           return
         }
@@ -412,6 +429,7 @@ export default function Home() {
   const waiting = multi && !active
   const seats = game?.roster.length
   const pausedRoom = paused && waiting
+  const idleMinutes = game?.isPublic ? 10 : 2
   useEffect(() => {
     if (!waiting || pausedRoom || transport === "reconnecting") return
     let idle: number
@@ -420,7 +438,7 @@ export default function Home() {
       idle = window.setTimeout(() => {
         if (transport === "live") disconnect()
         setPaused(true)
-      }, 120_000)
+      }, idleMinutes * 60_000)
     }
     reset()
     window.addEventListener("pointerdown", reset)
@@ -430,7 +448,7 @@ export default function Home() {
       window.removeEventListener("pointerdown", reset)
       window.removeEventListener("keydown", reset)
     }
-  }, [transport, waiting, pausedRoom, seats])
+  }, [transport, waiting, pausedRoom, seats, idleMinutes])
 
   useEffect(() => {
     if (transport !== "live" || remaining === null) return
@@ -506,8 +524,8 @@ export default function Home() {
   }, [transport, remaining, multi, seats, waiting, pausedRoom])
 
   function close() {
+    if (busy && (panel === "Join room" || panel === "Public rooms")) return
     if (panel === "Join room") {
-      if (busy) return
       setJoinAt(null)
       setRoomUrl()
       const saved = savedRoom()
@@ -556,7 +574,8 @@ export default function Home() {
         <Preview/>
         <div className="actions">
           <button className="btn primary" disabled={busy} onClick={() => act("solo")}><Icon name="play"/>Play solo</button>
-          <button className="btn" disabled={busy} onClick={() => open("Create room")}><Icon name="group"/>Create room</button>
+          <button className="btn" disabled={busy} onClick={() => open("Public rooms")}><Icon name="globe"/>Public rooms</button>
+          <button className="btn" disabled={busy} onClick={() => openCreate(false)}><Icon name="group"/>Create room</button>
           <button className="btn" disabled={busy} onClick={() => open("Join room")}><Icon name="join"/>Join room</button>
         </div>
       </section>}
@@ -570,7 +589,7 @@ export default function Home() {
         clock={audio.clock} timeUp={audio.timeUp} fanfare={audio.fanfare} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
     {pausedRoom && !panel && <Dialog title="Room paused" close={resume}>
-      <p>Updates paused after two minutes of inactivity. Your seat may have expired.</p>
+      <p>Updates paused after {idleMinutes} minutes of inactivity. Your seat may have expired.</p>
       <button className="btn primary" onClick={resume}>Resume</button>
     </Dialog>}
     {panel && <Dialog title={panel} close={close}>
@@ -591,19 +610,25 @@ export default function Home() {
           {option}{skin === option && <Icon name="check"/>}
         </button>)}
       </div>}
-      {(panel === "Join room" || panel === "Create room") && <form className="grid gap-4" onSubmit={event => {
+      {(panel === "Public rooms" || panel === "Join room" || panel === "Create room") && <form className="grid gap-4" onSubmit={event => {
         event.preventDefault()
         if (busy || joinAt) return
-        void act(panel === "Join room" ? "join" : "create")
+        if (panel === "Join room") void act("join")
+        if (panel === "Create room") void act("create", { isPublic: listed })
       }}>
         <label>Display name<input disabled={busy || !!joinAt} required autoComplete="nickname" maxLength={24} value={name} placeholder="Choose your name" onChange={e => setName(e.target.value)}/>
           <small>Shown to everyone in the room. Guests welcome.</small>
         </label>
         {panel === "Join room" && <label>Room code<input disabled={busy || !!joinAt} required minLength={4} maxLength={4} autoCapitalize="characters" placeholder="ABCD" value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}/></label>}
-        {joinAt ? <>
+        {panel === "Create room" && <label className="check">
+          <input type="checkbox" disabled={busy} checked={listed} onChange={event => setListed(event.target.checked)}/>List this room publicly
+        </label>}
+        {panel === "Public rooms" && <PublicRooms busy={busy} join={code => void act("join", { code })} create={() => openCreate(true)}/>}
+        {joinAt && <>
           <p role="status">Round in progress. We’ll try to join when it ends.</p>
           <button className="btn" type="button" onClick={() => setJoinAt(null)}>Cancel wait</button>
-        </> : <button className="btn primary" disabled={busy || !name.trim() || (panel === "Join room" && code.length !== 4)}>{panel}</button>}
+        </>}
+        {!joinAt && panel !== "Public rooms" && <button className="btn primary" disabled={busy || !name.trim() || (panel === "Join room" && code.length !== 4)}>{panel}</button>}
       </form>}
       {panel === "Leave game?" && <>
         <p>You’ll lose your progress in this round.</p>
