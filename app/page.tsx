@@ -3,8 +3,9 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
-import { Crown, Icon, Wins } from "./art"
-import { boardSizes, roundDurations, wordFiles, type GameView, type Session } from "./game"
+import { Bot, Crown, Icon, Wins } from "./art"
+import { BattleOptions } from "./battle"
+import { boardSizes, botLevels, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { Book, BookRules } from "./book"
 import { ReadyButton, Round } from "./round"
@@ -14,11 +15,11 @@ import { BookPreview } from "./tiles"
 import type { BookView } from "./wordbook"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
-type Panel = "How to play" | "Skins" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
-type Action = "solo" | "create" | "join" | "submit" | "pass" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
-type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean }
+type Panel = "How to play" | "Skins" | "Battle bots" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
+type Action = "solo" | "battle" | "create" | "join" | "submit" | "pass" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings" | "addBot" | "removeBot"
+type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean; rules?: Rules }
 type Mode = "buzz" | "book"
-type Fields = { path?: number[]; turn?: number } | { game?: "book" } | { playerId: string } | { ready: boolean } | { code: string } | { isPublic: boolean; game?: "book" } | Settings
+type Fields = { path?: number[]; turn?: number } | { game?: "book" } | { playerId: string } | { level: BotLevel; rules?: Rules } | { ready: boolean } | { code: string } | { isPublic: boolean; game?: "book" } | Settings
 type Transport = "http" | "restoring" | "live" | "reconnecting"
 
 function savedRoom(): Session | null {
@@ -86,22 +87,29 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
   </dialog>
 }
 
-function Lobby({ game, start, transfer, settings, ready, results, busy }: {
+function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, results, busy }: {
   game: GameView | BookView
   start: () => void
   transfer: (playerId: string) => void
+  addBot: (level: BotLevel) => void
+  removeBot: (playerId: string) => void
   settings: (options: Settings | { isPublic: boolean }) => void
   ready: (ready: boolean) => void
   results?: () => void
   busy: boolean
 }) {
   const [notice, setNotice] = useState("")
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState<"leader" | "bot" | null>(null)
   const leader = game.youId === game.hostId
-  const canTransfer = leader && game.roster.length > 1
-  const selecting = canTransfer && choosing
+  const { ready: readyCount, needed } = readiness(game.roster)
+  const canTransfer = leader && needed > 0
+  const canAddBot = leader && game.game !== "book" && game.roster.length < 8
+  const selecting = canTransfer && choosing === "leader"
+  const addingBot = canAddBot && choosing === "bot"
   const waiting = game.round === 0 && game.roster.length < 2
-  const readyCount = game.roster.filter(player => player.ready).length
+  let heading = `Players · ${game.roster.length}/8`
+  if (selecting) heading = "Choose a leader"
+  if (addingBot) heading = "Choose a bot"
   const startLabel = game.round ? `Start ${game.game === "book" ? "match" : "round"} ${game.round + 1}` : "Start game"
 
   async function copyCode() {
@@ -143,33 +151,51 @@ function Lobby({ game, start, transfer, settings, ready, results, busy }: {
           <option value="public">Public</option>
         </select>
       </label>
+      {game.game !== "book" && <><label>Rules
+        <select value={game.rules} disabled={!leader || busy} aria-describedby="rules-summary" onChange={event => {
+          const rules = ruleNames.find(rule => rule === event.target.value)
+          settings({ size: game.size, duration: game.duration, rules })
+        }}>
+          {ruleNames.map(rule => <option key={rule} value={rule}>{rulesets[rule].name}</option>)}
+        </select>
+      </label>
+      <p id="rules-summary">{rulesets[game.rules].summary}</p></>}
     </div>
     <div>
       <div className="roster-heading">
-        <h3>{selecting ? "Choose a leader" : `Players · ${game.roster.length}/8`}</h3>
-        {canTransfer && <button disabled={busy} onClick={() => setChoosing(!choosing)}>{selecting ? "Cancel" : "Pass crown"}</button>}
+        <h3>{heading}</h3>
+        {canAddBot && !selecting && <button disabled={busy} onClick={() => setChoosing(addingBot ? null : "bot")}>{addingBot ? "Cancel" : "Add bot"}</button>}
+        {canTransfer && !addingBot && <button disabled={busy} onClick={() => setChoosing(selecting ? null : "leader")}>{selecting ? "Cancel" : "Pass crown"}</button>}
       </div>
-      <ul className="grid grid-cols-2 gap-2">
+      {addingBot && <div className="bot-levels">
+        {botNames.map(level => <button key={level} disabled={busy} onClick={() => {
+          setChoosing(null)
+          addBot(level)
+        }}><Icon name="bee"/><strong>{botLevels[level].name}</strong><small>{botLevels[level].summary}</small></button>)}
+      </div>}
+      {!addingBot && <ul className="grid grid-cols-2 gap-2">
         {game.roster.map(player => {
           const crowned = player.id === game.hostId
           const label = <>
             {crowned && <Crown/>}
-            {player.ready && <span className="ready-check" role="img" aria-label="Ready" title="Ready"><Icon name="check"/></span>}
+            {player.bot && <Bot level={player.bot}/>}
+            {player.ready && !player.bot && <span className="ready-check" role="img" aria-label="Ready" title="Ready"><Icon name="check"/></span>}
             <bdi className="truncate">{player.name}</bdi>
             {player.id === game.youId && <small>(you)</small>}
             {game.round > 0 && <Wins count={player.wins}/>}
           </>
           return <li key={player.id} title={player.name}>
-            {selecting && !crowned
+            {selecting && !crowned && !player.bot
               ? <button disabled={busy} aria-label={`Make ${player.name} leader`} onClick={() => {
-                setChoosing(false)
+                setChoosing(null)
                 transfer(player.id)
               }}>{label}</button>
-              : <div>{label}</div>}
+              : <div>{label}{leader && player.bot && !selecting && <button className="remove" disabled={busy}
+                aria-label={`Remove ${player.name}`} title={`Remove ${player.name}`} onClick={() => removeBot(player.id)}><Icon name="close"/></button>}</div>}
           </li>
         })}
-      </ul>
-      {game.roster.length > 1 && <p className="ready-count" role="status">{readyCount} of {game.roster.length - 1} ready · Leader can start anytime</p>}
+      </ul>}
+      {needed > 0 && <p className="ready-count" role="status">{readyCount} of {needed} ready · Leader can start anytime</p>}
     </div>
     <div className="lobby-actions">
       {results && <button className="btn" onClick={results}>Results</button>}
@@ -186,6 +212,7 @@ export default function Home() {
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [listed, setListed] = useState(false)
+  const [battle, setBattle] = useState<{ level: BotLevel; rules: Rules }>({ level: "hornet", rules: "sting" })
   const [mode, setMode] = useState<Mode>("buzz")
   const [game, setGame] = useState<GameView | BookView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
@@ -306,7 +333,7 @@ export default function Home() {
   async function act(action: Action, fields?: Fields): Promise<Verdict | void> {
     const current = session.current
     const version = generation.current
-    const entering = action === "solo" || action === "create" || action === "join"
+    const entering = action === "solo" || action === "battle" || action === "create" || action === "join"
     const playerName = action === "solo" ? "You" : name
     const target = fields && "code" in fields ? fields.code : code
     const body = entering
@@ -317,7 +344,7 @@ export default function Home() {
     if (blocking) setBusy(true)
     try {
       let response = await request(body, current, version)
-      if (response?.status === 409 && (action === "create" || action === "solo")) {
+      if (response?.status === 409 && (action === "create" || action === "battle" || action === "solo")) {
         response = await request(body, current, version)
       }
       if (!response || session.current !== current || generation.current !== version) return
@@ -598,10 +625,11 @@ export default function Home() {
             onClick={() => setMode(wordBook ? "buzz" : "book")}>{wordBook ? "Book" : "Buzz"}</button></h1>
           {wordBook
             ? <p>Spell the best word from the same letters as everyone else. <strong>Outscore them to hit them.</strong></p>
-            : <p>Connect letters and find as many words as you can in <strong>90 seconds.</strong></p>}
+            : <p>Find words in 90 seconds. Long ones can <strong>sting your rivals.</strong></p>}
         </div>
         {wordBook ? <BookPreview/> : <Preview/>}
         <div className="actions">
+          {!wordBook && <button className="btn battle" disabled={busy} onClick={() => open("Battle bots")}><Icon name="bee"/>Battle bots</button>}
           <button className="btn primary" disabled={busy} onClick={() => act("solo", { game: chosen })}><Icon name="play"/>Play solo</button>
           <button className="btn" disabled={busy} onClick={() => open("Public rooms")}><Icon name="globe"/>Public rooms</button>
           <button className="btn" disabled={busy} onClick={() => openCreate(false)}><Icon name="group"/>Create room</button>
@@ -612,6 +640,7 @@ export default function Home() {
         settings={options => act("settings", options)} ready={ready}
         start={() => act(game.round ? "rematch" : "start")}
         transfer={playerId => act("transfer", { playerId })}
+        addBot={level => act("addBot", { level })} removeBot={playerId => act("removeBot", { playerId })}
         results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
       {game?.game === "book" && !inLobby && <Book key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
         tick={audio.tick} score={audio.score} miss={audio.miss}
@@ -628,7 +657,8 @@ export default function Home() {
       {panel === "How to play" && wordBook && <BookRules/>}
       {panel === "How to play" && !wordBook && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
-        <p>Share a link or code with up to seven friends. The leader can start rounds or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
+        <p>Share a link or code with up to seven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
+        <p className="rules-help">In <strong>Claim</strong>, only the first player to find a word scores it. In <strong>Sting</strong>, words of five or more letters stick your top rival’s tiles in honey for five seconds.</p>
         <table><tbody>
           <tr><th>Letters</th><td>3</td><td>4</td><td>5</td><td>6</td></tr>
           <tr><th>Points</th><td>100</td><td>400</td><td>800</td><td>1,400</td></tr>
@@ -643,15 +673,17 @@ export default function Home() {
           {option}{skin === option && <Icon name="check"/>}
         </button>)}
       </div>}
-      {(panel === "Public rooms" || panel === "Join room" || panel === "Create room") && <form className="grid gap-4" onSubmit={event => {
+      {(panel === "Battle bots" || panel === "Public rooms" || panel === "Join room" || panel === "Create room") && <form className="grid gap-4" onSubmit={event => {
         event.preventDefault()
         if (busy || joinAt) return
+        if (panel === "Battle bots") void act("battle", battle)
         if (panel === "Join room") void act("join")
         if (panel === "Create room") void act("create", { isPublic: listed, game: chosen })
       }}>
         <label>Display name<input disabled={busy || !!joinAt} required autoComplete="nickname" maxLength={24} value={name} placeholder="Choose your name" onChange={e => setName(e.target.value)}/>
-          <small>Shown to everyone in the room. Guests welcome.</small>
+          {panel !== "Battle bots" && <small>Shown to everyone in the room. Guests welcome.</small>}
         </label>
+        {panel === "Battle bots" && <BattleOptions value={battle} choose={setBattle} busy={busy}/>}
         {panel === "Join room" && <label>Room code<input disabled={busy || !!joinAt} required minLength={4} maxLength={4} autoCapitalize="characters" placeholder="ABCD" value={code} onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}/></label>}
         {panel === "Create room" && <label className="check">
           <input type="checkbox" disabled={busy} checked={listed} onChange={event => setListed(event.target.checked)}/>List this room publicly

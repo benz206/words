@@ -155,6 +155,7 @@ main > header { padding: 0 3.8vw }
   box-shadow: 0 .4cqi var(--ink);
 }
 .actions svg { width: 1.15em; height: 1.15em }
+.actions .battle { grid-column: 1 / -1; background: #ffd34e }
 .preview { grid-area: 1 / 2 / 3; position: relative; transform: rotate(5deg); pointer-events: none }
 .cursor, .burst { position: absolute; z-index: 3 }
 .burst { width: 14%; right: -11%; top: -12%; transform: rotate(-7deg) }
@@ -223,6 +224,61 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
 .panel small { color: #585568 }
 .panel .check { display: flex; align-items: center; gap: 10px }
 .panel .check input { width: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--accent) }
+.choices { display: grid; gap: 6px }
+.choices.level { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.choices legend { margin-bottom: 6px }
+.choices label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  align-content: start;
+  gap: 0 8px;
+  padding: 7px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--bg);
+  line-height: 1.25;
+  cursor: pointer;
+}
+.choices label:has(:checked) { background: var(--selected); box-shadow: inset 0 0 0 1px var(--ink) }
+.choices label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px }
+.choices input { width: 18px; height: 18px; margin: 0; padding: 0; outline: none; accent-color: var(--accent) }
+.choices strong { font-weight: 900 }
+.choices small { grid-column: 2; color: var(--ink); text-wrap: balance }
+.choices.level label { gap: 0 5px; padding-inline: 7px }
+.choices.level strong { grid-area: 1 / 1 / 2 / 3; white-space: nowrap }
+.choices.level input { width: 16px; height: 16px }
+@media (max-width: 440px) {
+  .choices.level strong { font-size: 14px; letter-spacing: -.02em }
+  .choices.level small { font-size: 12px }
+}
+@media (max-height: 640px) {
+  .panel:has(.choices) { padding: 14px; gap: 8px; font-size: 14px }
+  .panel .choices label { padding: 4px 8px }
+  .choices, .choices legend { gap: 4px; margin-bottom: 2px }
+  .panel:has(.choices) input:not([type=radio]) { padding: 6px }
+  .panel:has(.choices) .btn { min-height: 40px }
+}
+@media (max-height: 640px) and (min-width: 550px) {
+  dialog:has(.choices) { width: min(580px, 92vw) }
+  .choices.rules { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-height: 380px) and (min-width: 550px) {
+  .panel:has(.choices) { padding: 8px 14px; gap: 5px }
+  .panel:has(.choices) form { gap: 5px }
+  .panel:has(.choices) form > label { display: flex; align-items: center; gap: 10px; white-space: nowrap }
+  .panel:has(.choices) form > label input { margin: 0; padding: 3px 6px }
+  .panel:has(.choices) .btn { min-height: 34px }
+  .choices.level label { grid-template-columns: auto auto 1fr }
+  .choices.level strong { grid-area: auto }
+  .choices.level small { grid-column: auto }
+  .choices.rules small { font-size: 12px }
+}
+@media (max-height: 720px) { .panel:has(.rules-help) { font-size: 14px; gap: 10px } }
+@media (max-height: 600px) {
+  .panel:has(.rules-help) { font-size: 13px; gap: 6px; padding: 14px; line-height: 1.3 }
+  .panel:has(.rules-help) td { padding: 2px }
+}
 .room-list { display: grid; gap: 8px; max-height: min(44dvh, 330px); overflow-y: auto; overscroll-behavior: contain }
 .room-list button {
   display: grid;
@@ -285,6 +341,9 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
   cursor: pointer;
 }
 .room-settings select:disabled { color: var(--ink); cursor: default; appearance: none; text-align: center }
+.room-settings p { grid-column: 2 / -1; align-self: end; font-size: 13px; line-height: 1.3 }
+.bot-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.bot-levels button { display: grid; justify-items: center; padding: 8px 4px; border: 2px solid var(--ink); border-radius: 12px; background: var(--bg); line-height: 1.25 }
 .ready-count { text-align: center; font-size: 13px; margin-top: 10px }
 .ready-check { background: #9af5c8; border-radius: 50%; border: 1px solid var(--ink); flex: none }
 .ready-check svg { width: 16px; height: 16px }
@@ -300,11 +359,15 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
 .invite .manual-link { margin: 0; padding: 6px }
 .code { font: 400 clamp(36px, 9vw, 48px) var(--display); letter-spacing: .06em; color: var(--accent); display: inline-flex; gap: .16em; align-items: center }
 .roster-heading { margin-bottom: 8px; min-height: 32px }
+.roster-heading h3 { margin-right: auto }
 .roster-heading button { color: var(--accent); font-weight: 900; padding: 5px 0 5px 8px }
 .lobby li > * { display: flex; gap: 6px; align-items: center; width: 100%; background: var(--bg); padding: 10px; border-radius: 10px }
 .lobby li button { background: var(--base); box-shadow: inset 0 0 0 2px var(--ink) }
-.crown { display: inline-flex; flex: none; color: var(--ink) }
-.crown svg { width: 1.28em; height: 1.28em }
+.lobby li .remove { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -2px -4px -2px auto; background: none; box-shadow: none }
+.lobby li .wins + .remove { margin-left: 0 }
+.remove svg { width: 16px; height: 16px }
+.crown, .bot { display: inline-flex; flex: none; color: var(--ink) }
+.crown svg, .bot svg { width: 1.28em; height: 1.28em }
 .wins { display: inline-flex; flex: none; align-items: center; gap: 3px; font-size: 13px; font-weight: 900 }
 .wins svg { width: 16px; height: 16px }
 .lobby .wins { margin-left: auto }
@@ -321,6 +384,11 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .lobby .code { font-size: 32px }
   .room-settings select { padding-block: 3px }
   .lobby .ready-count { margin-top: 4px }
+}
+@media (min-height: 421px) and (max-height: 600px) {
+  .panel.lobby:has(.room-settings p) { gap: 6px; padding: 10px 14px }
+  .room-settings:has(p) { row-gap: 4px }
+  .room-settings p { font-size: 12px; line-height: 1.2 }
 }
 .lobby-actions > :last-child { flex: 1; text-align: center }
 .skins button { background: var(--bg); border-radius: 14px; border: 2px solid transparent; padding: 10px; position: relative; font-weight: 900 }
@@ -361,6 +429,8 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   main > header > div { gap: 7px }
 }
 @media (max-width: 350px) {
+  .choices.level strong { font-size: 13px }
+  .choices.level label { padding-inline: 5px }
   .utility { padding: 0 9px; font-size: 13px }
   main > header { padding: 0 8px }
   main > header > div { gap: 5px }
@@ -387,7 +457,13 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .room-settings { grid-template-columns: 100%; gap: 3px }
   .room-settings label { grid-template-columns: auto 1fr; align-items: center; gap: 8px }
   .room-settings select { padding-block: 0 }
+  .room-settings p { grid-column: 1; font-size: 11px }
   .lobby .ready-count { font-size: 11px }
   .lobby-actions { grid-column: 1 / -1 }
   .lobby .invite .btn { font-size: 13px }
+}
+@media (max-height: 340px) and (min-width: 550px) {
+  .room-settings p { line-height: 1.1 }
+  .lobby:has(.room-settings p) .invite { flex-wrap: nowrap }
+  .lobby:has(.room-settings p) .invite .btn span { display: none }
 }

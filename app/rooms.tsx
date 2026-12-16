@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { RoomListing } from "./game"
+import { rulesets, type RoomListing } from "./game"
 import type { BookListing } from "./wordbook"
 
 function TimeLeft({ endsAt, duration }: { endsAt: number; duration: number }) {
@@ -16,7 +16,7 @@ function RoomDetails({ room }: { room: RoomListing | BookListing }) {
   const open = room.game === "book" ? !room.playing : room.endsAt === null
   return <>
     <strong>{room.game === "book" ? "WordBook" : `${room.size} × ${room.size} · ${room.duration} sec`}</strong>
-    <small>{room.players}/8 players</small>
+    <small>{room.players}/8 players{room.game !== "book" && room.rules !== "race" && ` · ${rulesets[room.rules].name}`}</small>
     <span data-waiting={open}>
       {open && "Waiting"}
       {room.game === "book" && room.playing && "In a match"}
