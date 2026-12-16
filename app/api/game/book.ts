@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { RoomListing } from "../../game.ts";
-import { attackSeconds, scoreTiles, spell, startingHealth, type BookListing, type BookView, type Tile } from "../../wordbook.ts";
+import { attackSeconds, revealMs, scoreTiles, spell, startingHealth, type BookListing, type BookView, type Tile } from "../../wordbook.ts";
 import { dice, loadDictionary, rollDice } from "./letters.ts";
 import { checkSettings, expirePlayers, findPlayer, GameError, playerName, recentlySeen, removePlayer, setReady, transferHost, visibility, type Applied } from "./room.ts";
 import type { BookRoom, BookRound, Contender, Seat } from "./store.ts";
@@ -9,10 +9,6 @@ type Match = Extract<BookRound, { phase: "playing" }>;
 
 const boardCells = 16;
 const graceMs = 300;
-
-function pauseMs(room: BookRoom) {
-  return room.mode === "solo" ? 0 : 4_000;
-}
 
 function tileKind(): Tile["kind"] {
   const roll = randomInt(16);
@@ -35,39 +31,62 @@ function startMatch(room: BookRoom, now: number) {
   }));
   for (const player of room.players) player.ready = false;
   room.number++;
-  room.round = { phase: "playing", fighters, queue, turn: 1, opensAt: now + pauseMs(room), endsAt: null };
+  const opensAt = room.mode === "solo" ? now : now + 4_000;
+  room.round = { phase: "playing", fighters, queue, turn: 1, opensAt, endsAt: null };
 }
 
 function living(round: BookRound) {
   return round.fighters.filter(fighter => fighter.health > 0);
 }
 
-function resolveTurn(round: Match, opensAt: number) {
+export function spectates({ round }: BookRoom, playerId: string) {
+  return round?.phase === "playing" && !living(round).some(fighter => fighter.id === playerId);
+}
+
+function isWord(board: Tile[], cells: number[]) {
+  return cells.length >= 3 && loadDictionary().has(spell(cells.map(cell => board[cell])));
+}
+
+function playDrafts(round: Match) {
+  for (const fighter of living(round)) {
+    if (!fighter.attack && fighter.draft && isWord(fighter.board, fighter.draft)) fighter.attack = fighter.draft;
+  }
+}
+
+function resolveTurn(round: Match) {
   const outcomes = living(round).map(fighter => {
     const cells = fighter.attack ?? [];
     const tiles = cells.map(cell => fighter.board[cell]);
     return { fighter, cells, tiles, score: scoreTiles(tiles) };
   });
   const best = Math.max(...outcomes.map(outcome => outcome.score));
+  for (const fighter of round.fighters) {
+    fighter.lost = 0;
+    fighter.spent = [];
+    fighter.draft = undefined;
+  }
   let dealt = 0;
   for (const { fighter, tiles, score } of outcomes) {
     const lost = Math.min(fighter.health, best - score);
     fighter.health -= lost;
+    fighter.lost = lost;
     dealt += lost;
     fighter.plays.push(tiles.length ? { tiles, score } : null);
   }
   for (const { fighter, cells, score } of outcomes) {
     if (score === best) fighter.damage += dealt;
     fighter.attack = null;
-    if (fighter.health === 0) continue;
-    const spent = cells.length ? cells.toSorted((a, b) => a - b) : [...fighter.board.keys()];
+    const out = fighter.health === 0;
+    const spent = cells.length || out ? cells.toSorted((a, b) => a - b) : [...fighter.board.keys()];
+    fighter.spent = spent;
+    if (out) continue;
     const fresh = draw(round.queue, fighter.drawn, spent.length);
     spent.forEach((cell, index) => { fighter.board[cell] = fresh[index]; });
     fighter.drawn += spent.length;
   }
   round.turn++;
   round.endsAt = null;
-  round.opensAt = opensAt;
+  return best;
 }
 
 function finishMatch(room: BookRoom, { fighters, turn, opensAt }: Match) {
@@ -79,7 +98,7 @@ function finishMatch(room: BookRoom, { fighters, turn, opensAt }: Match) {
   }
   room.round = {
     phase: "results", turn, opensAt, endsAt: null,
-    fighters: fighters.map(fighter => ({ ...fighter, attack: null })),
+    fighters: fighters.map(fighter => ({ ...fighter, attack: null, draft: undefined })),
   };
 }
 
@@ -91,8 +110,13 @@ function advance(room: BookRoom, now: number) {
   }
   const needed = room.mode === "solo" ? 1 : 2;
   const contested = living(round).length >= needed;
-  const complete = living(round).every(fighter => fighter.attack) || (round.endsAt !== null && now >= round.endsAt);
-  if (contested && complete) resolveTurn(round, now + pauseMs(room));
+  const expired = round.endsAt !== null && now >= round.endsAt;
+  const complete = expired || living(round).every(fighter => fighter.attack);
+  if (contested && complete) {
+    if (expired) playDrafts(round);
+    const best = resolveTurn(round);
+    round.opensAt = room.mode === "solo" ? now : now + revealMs(best);
+  }
   const over = living(round).length < needed;
   if (over) finishMatch(room, round);
   return complete || over;
@@ -109,6 +133,7 @@ export function bookView(room: BookRoom, player: Seat, now: number): BookView {
   const round = room.round;
   const countdown = round?.phase === "playing" && round.turn === 1 && now < round.opensAt;
   const deadline = round?.endsAt ?? null;
+  const spectator = spectates(room, player.id);
   return {
     game: "book",
     code: room.code,
@@ -125,9 +150,10 @@ export function bookView(room: BookRoom, player: Seat, now: number): BookView {
     serverNow: now,
     turn: round?.turn ?? 0,
     opensAt: round?.opensAt ?? 0,
-    fighters: (round?.fighters ?? []).map(({ id, name, health, damage, board, plays, attack }) => (
-      { id, name, health, damage, board, plays, locked: attack !== null }
-    )),
+    fighters: (round?.fighters ?? []).map(({ id, name, health, damage, board, plays, lost = 0, spent = [], attack, draft }) => ({
+      id, name, health, damage, board, plays, locked: attack !== null, lost, spent,
+      ...((spectator || id === player.id) && health > 0 && { spelling: attack ?? draft }),
+    })),
     attack: round?.fighters.find(fighter => fighter.id === player.id)?.attack ?? null,
   };
 }
@@ -155,10 +181,8 @@ function welcome(room: BookRoom, player: Seat, now: number) {
   return { session: { code: room.code, token: player.token }, game: bookView(room, player, now) };
 }
 
-function chooseWord(board: Tile[], path: unknown) {
-  if (!Array.isArray(path) || path.length < 3 || path.length > board.length) {
-    throw new GameError(400, "Choose at least three letters.");
-  }
+function chooseCells(board: Tile[], path: unknown) {
+  if (!Array.isArray(path) || path.length > board.length) throw new GameError(400, "Choose letters on the board.");
   const cells: number[] = [];
   for (const cell of path) {
     if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell >= board.length) {
@@ -167,7 +191,13 @@ function chooseWord(board: Tile[], path: unknown) {
     if (cells.includes(cell)) throw new GameError(400, "Use each tile only once.");
     cells.push(cell);
   }
-  if (!loadDictionary().has(spell(cells.map(cell => board[cell])))) throw new GameError(400, "Word not in the dictionary.");
+  return cells;
+}
+
+function chooseWord(board: Tile[], path: unknown) {
+  const cells = chooseCells(board, path);
+  if (cells.length < 3) throw new GameError(400, "Choose at least three letters.");
+  if (!isWord(board, cells)) throw new GameError(400, "Word not in the dictionary.");
   return cells;
 }
 
@@ -180,6 +210,10 @@ function act(round: BookRound | null, player: Seat, request: Record<string, unkn
   if (fighter.attack) throw new GameError(409, "You already locked in this turn.");
   if (request.action === "pass") {
     fighter.attack = [];
+    return;
+  }
+  if (request.action === "draft") {
+    fighter.draft = chooseCells(fighter.board, request.path);
     return;
   }
   fighter.attack = chooseWord(fighter.board, request.path);
@@ -217,7 +251,6 @@ export function applyBook(room: BookRoom, request: Record<string, unknown>, now:
     if (room.mode === "solo") throw new GameError(404, "Room not found.");
     const name = playerName(request.name);
     settle(room, now);
-    if (room.round?.phase === "playing") throw new GameError(409, "This room is playing a match.", 10_000);
     if (room.players.length >= 8) throw new GameError(409, "This room is full.");
     return { reply: welcome(room, seat(room, name, now, userId), now), changed: true, credits: [] };
   }
@@ -232,7 +265,7 @@ export function applyBook(room: BookRoom, request: Record<string, unknown>, now:
   }
   if (action !== "poll") {
     if (request.round !== room.number) throw new GameError(409, "The round has changed.");
-    if (action === "submit" || action === "pass") {
+    if (action === "submit" || action === "pass" || action === "draft") {
       act(room.round, player, request, now);
       settle(room, now);
     } else if (action === "ready" || action === "settings") {

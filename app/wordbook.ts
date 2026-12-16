@@ -16,6 +16,9 @@ export type Fighter = {
   board: Tile[]
   plays: (Play | null)[]
   locked: boolean
+  lost: number
+  spent: number[]
+  spelling?: number[]
 }
 
 export type BookView = RoomView & {
@@ -34,6 +37,28 @@ export function spell(tiles: Tile[]) {
 
 export function scoreTiles(tiles: Tile[]) {
   return tiles.reduce((sum, tile) => sum + tileScores[tile.kind], 0)
+}
+
+export function countStepMs(best: number) {
+  return Math.round(500 / Math.sqrt(Math.max(1, best)))
+}
+
+export function revealMs(best: number) {
+  return 500 + best * countStepMs(best)
+}
+
+export function countedTiles(tiles: Tile[], ticks: number) {
+  let left = ticks
+  return tiles.map(tile => {
+    const points = tileScores[tile.kind]
+    const counted = Math.min(points, left)
+    left -= counted
+    return points ? counted / points : 0
+  })
+}
+
+export function damageCounted(score: number, lost: number, ticks: number) {
+  return Math.min(lost, Math.max(0, ticks - score))
 }
 
 export function standings(fighters: Fighter[]) {

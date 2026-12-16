@@ -34,7 +34,11 @@ export type Room = RoomBase & {
   round: Round | null;
 };
 
-export type Contender = Omit<Fighter, "locked"> & { drawn: number; attack: number[] | null };
+export type Contender = Omit<Fighter, "locked" | "spelling" | "lost" | "spent"> & Partial<Pick<Fighter, "lost" | "spent">> & {
+  drawn: number;
+  attack: number[] | null;
+  draft?: number[];
+};
 
 export type BookRound = { fighters: Contender[]; turn: number; opensAt: number } & (
   { phase: "playing"; queue: Tile[]; endsAt: number | null } | { phase: "results"; endsAt: null }
