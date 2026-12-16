@@ -26,11 +26,25 @@ After the round, select any word in **All words** to see its path. Previews, sco
 | --- | --- | --- |
 | ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Profile with lifetime stats and a friends list](screenshots/profile.png) |
 
+## WordBook
+
+Press **Buzz** in the title to switch to WordBook, a turn-based battle on the same letters. Press **Book** to switch back.
+
+Pick tiles from anywhere on a 4×4 board, in any order, to spell a word. Nobody is on the clock until the first player attacks. Everyone else then has five seconds. Words stay hidden until the turn ends, then the best word hits each other player for the difference in score. Everyone starts with 15 health, and the last player standing wins the match and a trophy.
+
+| Tile | Plain | Gold | Gray |
+| --- | ---: | ---: | ---: |
+| Points | 1 | 2 | 0 |
+
+All players draw from one queue, so equal-length words bring the same new letters. Only the tiles you used are replaced. Missing a turn or choosing **New letters** scores 0 and replaces the whole board.
+
+Solo games have no health or clock. Try to raise your average per turn. WordBook games don’t add to your profile totals.
+
 ## Join a public room
 
 Choose **Public rooms**, enter a name, and pick a room. Each one shows its board size, round time, player count, and whether it’s waiting or how long its round has left. Pick a room mid-round to join when the round ends.
 
-Rooms are private unless you select **List this room publicly** when you create one. The leader can switch a room between **Private** and **Public** between rounds without clearing the ready checks. The list never shows player names or full rooms.
+Rooms are private unless you select **List this room publicly** when you create one. The leader can switch a room between **Private** and **Public** between rounds without clearing the ready checks. The list never shows player names or full rooms. WordBuzz and WordBook have separate lists, and a room link or code works from either one.
 
 ## Add friends
 
