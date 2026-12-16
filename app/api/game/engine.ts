@@ -1,34 +1,15 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Redis } from "@upstash/redis";
-import { adjacent, boardSizes, rankListings, roundDurations, roundWinners, scoreWord, wordFiles, type GameView, type PlayerView, type RoomListing, type Session, type Solution } from "../../game.ts";
-import { Rooms, type Credit, type Listed, type Player, type Room, type Round } from "./store.ts";
-
-type Reply = { game: GameView; session?: Session } | { ok: true };
-
-export class GameError extends Error {
-  status: number;
-  retryAfterMs?: number;
-
-  constructor(status: number, message: string, retryAfterMs?: number) {
-    super(message);
-    this.status = status;
-    this.retryAfterMs = retryAfterMs;
-  }
-}
+import { adjacent, boardSizes, rankListings, roundDurations, roundWinners, scoreWord, type GameView, type PlayerView, type RoomListing, type Solution } from "../../game.ts";
+import type { BookListing, BookView } from "../../wordbook.ts";
+import { applyBook, bookListing, createBookRoom, rankBooks } from "./book.ts";
+import { dice, loadDictionary, rollDice } from "./letters.ts";
+import { checkSettings, expirePlayers, findPlayer, gameChoice, GameError, isRecord, playerName, recentlySeen, removePlayer, setReady, transferHost, visibility, type Applied, type Reply } from "./room.ts";
+import { Rooms, type BookRoom, type Credit, type Listed, type Player, type Room, type Round } from "./store.ts";
 
 const defaultSettings = { size: 4, duration: 90, settingsRevision: 0 };
 
-let dictionary: Set<string> | undefined;
 let solverPrefixes: Set<string> | undefined;
-
-export function loadDictionary(text?: string) {
-  if (dictionary) return dictionary;
-  const source = text ?? wordFiles.map(file => readFileSync(join(process.cwd(), "public", file), "utf8")).join("\n");
-  dictionary = new Set(source.toUpperCase().split(/\s+/).filter(word => word.length >= 3 && word.length <= 25));
-  return dictionary;
-}
 
 function loadPrefixes(words: Set<string>) {
   if (solverPrefixes) return solverPrefixes;
@@ -70,11 +51,6 @@ export function solveBoard(board: string[]): Solution[] {
   );
 }
 
-const dice = [
-  "AAEEGN", "ABBJOO", "ACHOPS", "AFFKPS", "AOOTTW", "CIMOTU", "DEILRX", "DELRVY",
-  "DISTTY", "EEGHNW", "EEINSU", "EHRTVW", "EIOSST", "ELRTTY", "HIMNQU", "HLNNRZ",
-];
-
 function startRound(room: Room, now: number) {
   const cells = room.size ** 2;
   const pool = cells > dice.length ? [...dice, ...dice] : dice;
@@ -83,11 +59,7 @@ function startRound(room: Room, now: number) {
   let solutions: Solution[];
   let attempts = 0;
   do {
-    board = pool.map((die) => die[randomInt(die.length)]);
-    for (let i = board.length - 1; i > 0; i--) {
-      const j = randomInt(i + 1);
-      [board[i], board[j]] = [board[j], board[i]];
-    }
+    board = rollDice(pool);
     board.length = cells;
     solutions = solveBoard(board);
     attempts++;
@@ -153,28 +125,18 @@ export function view(room: Room, player: Player, now: number, hasResults = false
   };
 }
 
-export function listing(room: Room): RoomListing | null {
+export function listing(room: Room): RoomListing | null;
+export function listing(room: Room | BookRoom): RoomListing | BookListing | null;
+export function listing(room: Room | BookRoom): RoomListing | BookListing | null {
+  if (room.game === "book") return bookListing(room);
   const { code, size, duration, round, players } = room;
   if (!room.isPublic || !players.length || players.length >= 8) return null;
   return { code, players: players.length, size, duration, endsAt: round?.phase === "playing" ? round.endsAt : null };
 }
 
-function listed(room: Room): Listed | null {
+function listed(room: Room | BookRoom): Listed | null {
   const entry = listing(room);
   return entry && { listing: entry, expires: Math.max(...room.players.map(player => player.lastSeen)) + 45_000 };
-}
-
-export function visibility(value: unknown) {
-  if (value !== undefined && typeof value !== "boolean") throw new GameError(400, "Choose a private or public room.");
-  return value;
-}
-
-export function playerName(name: unknown): string {
-  if (typeof name !== "string" || !name.trim() || name.trim().length > 24) {
-    throw new GameError(400, "Use a name between 1 and 24 characters.");
-  }
-  if (/\p{Cc}/u.test(name)) throw new GameError(400, "Remove control characters from your name.");
-  return name.trim();
 }
 
 function joinRoom(room: Room, name: string, now: number, userId?: string) {
@@ -183,25 +145,6 @@ function joinRoom(room: Room, name: string, now: number, userId?: string) {
   if (!room.players.length) room.hostId = player.id;
   room.players.push(player);
   return { session: { code: room.code, token }, game: view(room, player, now) };
-}
-
-function removePlayer(room: Room, player: Player) {
-  room.players = room.players.filter(entry => entry !== player);
-  if (room.hostId === player.id) {
-    const next = room.players[0];
-    if (next) {
-      room.hostId = next.id;
-      next.ready = false;
-    }
-  }
-}
-
-export function expirePlayers(room: Room, now: number, activeToken?: unknown) {
-  if (room.mode === "solo") return;
-  const cutoff = now - 45_000;
-  for (const player of room.players) {
-    if (player.token !== activeToken && player.lastSeen <= cutoff) removePlayer(room, player);
-  }
 }
 
 function submit(round: Round | null, player: Player, path: unknown) {
@@ -234,15 +177,8 @@ function submit(round: Round | null, player: Player, path: unknown) {
   return points;
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function apply(room: Room, request: Record<string, unknown>, now: number, userId?: string): {
-  reply: Reply;
-  changed: boolean;
-  credits: Credit[];
-} {
+export function apply(room: Room | BookRoom, request: Record<string, unknown>, now: number, userId?: string): Applied<GameView | BookView> {
+  if (room.game === "book") return applyBook(room, request, now, userId);
   const action = request.action;
   const hasResults = room.round?.phase === "results" && request.round === room.number && request.hasResults === true;
   const round = room.round;
@@ -259,12 +195,8 @@ export function apply(room: Room, request: Record<string, unknown>, now: number,
     if (room.players.length >= 8) throw new GameError(409, "This room is full.");
     return { reply: joinRoom(room, name, now, userId), changed: true, credits };
   }
-  const player = room.players.find(entry => entry.token === request.token);
-  if (!player || (player.userId !== undefined && player.userId !== userId)) {
-    throw new GameError(403, "Your session has ended.");
-  }
-  if (action === "poll" && !finished && now - player.lastSeen < 10_000 &&
-    (room.mode === "solo" || room.players.every(entry => now - entry.lastSeen < 45_000))) {
+  const player = findPlayer(room.players, request.token, userId);
+  if (action === "poll" && !finished && recentlySeen(room, player, now)) {
     return { reply: { game: view(room, player, now, hasResults) }, changed: false, credits };
   }
   player.lastSeen = Math.max(player.lastSeen, now);
@@ -280,14 +212,9 @@ export function apply(room: Room, request: Record<string, unknown>, now: number,
       const points = submit(room.round, player, request.path);
       if (player.userId !== undefined) credits.push({ userId: player.userId, stats: { points, words: 1 } });
     } else if (action === "ready" || action === "settings") {
-      if (room.mode !== "multi" || room.round?.phase === "playing") {
-        throw new GameError(409, "Change readiness and settings between multiplayer rounds.");
-      }
-      if (request.settingsRevision !== room.settingsRevision) throw new GameError(409, "Room settings have changed.");
+      checkSettings(room, request.settingsRevision);
       if (action === "ready") {
-        if (room.hostId === player.id) throw new GameError(403, "Only other players can mark themselves ready.");
-        if (typeof request.ready !== "boolean") throw new GameError(400, "Choose a ready status.");
-        player.ready = request.ready;
+        setReady(room, player, request.ready);
       } else {
         if (room.hostId !== player.id) throw new GameError(403, "Only the host can change room settings.");
         const { size, duration } = request;
@@ -304,16 +231,9 @@ export function apply(room: Room, request: Record<string, unknown>, now: number,
     } else {
       if (room.hostId !== player.id) throw new GameError(403, "Only the host can do that.");
       switch (action) {
-        case "transfer": {
-          if (room.mode !== "multi" || room.round?.phase === "playing") {
-            throw new GameError(409, "Change the host between multiplayer rounds.");
-          }
-          const target = room.players.find(entry => entry.id === request.playerId);
-          if (!target || target.id === player.id) throw new GameError(400, "Choose another player in the room.");
-          room.hostId = target.id;
-          target.ready = false;
+        case "transfer":
+          transferHost(room, player, request.playerId);
           break;
-        }
         case "end":
           if (room.mode !== "solo" || room.round?.phase !== "playing" || isCountingDown(room, now)) {
             throw new GameError(409, "Only an active solo round can end early.");
@@ -352,6 +272,20 @@ export function createRoom(code: string, solo: boolean, name: string, now: numbe
   return { room, reply: joinRoom(room, name, now, userId) };
 }
 
+function restoreDefaults(room: Room) {
+  room.size ??= defaultSettings.size;
+  room.duration ??= defaultSettings.duration;
+  room.settingsRevision ??= defaultSettings.settingsRevision;
+  room.isPublic ??= false;
+  for (const player of room.players) {
+    player.wins ??= 0;
+    player.ready ??= false;
+  }
+  if (room.round?.phase === "results") {
+    for (const player of room.round.standings) player.wins ??= 0;
+  }
+}
+
 export class GameStore {
   private readonly rooms: Rooms;
 
@@ -360,17 +294,25 @@ export class GameStore {
   }
 
   async list(now = Date.now()) {
-    return rankListings(await this.rooms.list(now));
+    const rooms = await this.rooms.list(now);
+    return rankListings(rooms.filter(room => room.game !== "book"));
   }
 
-  async dispatch(request: unknown, now = Date.now(), userId?: string): Promise<Reply> {
+  async listBooks(now = Date.now()) {
+    return rankBooks(await this.rooms.list(now));
+  }
+
+  async dispatch(request: Record<string, unknown>, now?: number, userId?: string): Promise<Reply<GameView>>;
+  async dispatch(request: unknown, now?: number, userId?: string): Promise<Reply<GameView | BookView>>;
+  async dispatch(request: unknown, now = Date.now(), userId?: string): Promise<Reply<GameView | BookView>> {
     if (!isRecord(request)) throw new GameError(400, "Invalid game request.");
     const action = request.action;
     if (action === "solo" || action === "create") {
       const name = playerName(request.name);
       const isPublic = visibility(request.isPublic);
+      const create = gameChoice(request.game) === "book" ? createBookRoom : createRoom;
       for (;;) {
-        const { room, reply } = createRoom(roomCode(), action === "solo", name, now, userId, isPublic);
+        const { room, reply } = create(roomCode(), action === "solo", name, now, userId, isPublic);
         if (await this.rooms.create(room, listed(room), now)) return reply;
       }
     }
@@ -381,17 +323,7 @@ export class GameStore {
     for (let attempt = 0; attempt < 16; attempt++) {
       const room = await this.rooms.get(code, now);
       if (!room) throw new GameError(404, "Room not found.");
-      room.size ??= defaultSettings.size;
-      room.duration ??= defaultSettings.duration;
-      room.settingsRevision ??= defaultSettings.settingsRevision;
-      room.isPublic ??= false;
-      for (const player of room.players) {
-        player.wins ??= 0;
-        player.ready ??= false;
-      }
-      if (room.round?.phase === "results") {
-        for (const player of room.round.standings) player.wins ??= 0;
-      }
+      if (room.game !== "book") restoreDefaults(room);
       const previous = room.version;
       const { reply, changed, credits } = apply(room, request, now, userId);
       if (!changed) return reply;

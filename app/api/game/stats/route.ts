@@ -1,6 +1,6 @@
 import { unseal } from "../../../../lib/live"
 import { redis } from "../../../../lib/redis"
-import { isRecord } from "../engine"
+import { isRecord } from "../room"
 
 const credit = `
 if not redis.call("SET", KEYS[1], "1", "NX", "EX", 172800) then return 0 end

@@ -1,7 +1,11 @@
 import { DurableObject } from "cloudflare:workers"
-import { apply, createRoom, expirePlayers, finishRound, GameError, listing, loadDictionary, solveBoard, view } from "../app/api/game/engine"
-import type { Room, Credit, Listed } from "../app/api/game/store"
-import { rankListings, type RoomListing } from "../app/game"
+import { bookView, createBookRoom, rankBooks, settle } from "../app/api/game/book"
+import { apply, createRoom, finishRound, listing, solveBoard, view } from "../app/api/game/engine"
+import { loadDictionary } from "../app/api/game/letters"
+import { expirePlayers, GameError } from "../app/api/game/room"
+import type { BookRoom, Room, Credit, Listed } from "../app/api/game/store"
+import { rankListings, type RoomListing, type Solution } from "../app/game"
+import type { BookListing } from "../app/wordbook"
 import { seal, unseal, type Totals } from "../lib/live"
 import enable from "../public/enable1.txt"
 import short from "../public/yawl-short.txt"
@@ -19,6 +23,7 @@ type Env = {
 type Entry = {
   action: "create" | "solo" | "join" | "poll"
   code: string
+  game?: "book"
   name?: string
   isPublic?: boolean
   token?: string
@@ -29,10 +34,11 @@ type Entry = {
 
 export default {
   async fetch(request, env) {
-    if (request.method === "GET" && new URL(request.url).pathname === "/rooms") {
+    const url = new URL(request.url)
+    if (request.method === "GET" && url.pathname === "/rooms") {
       const ticket = request.headers.get("Authorization")?.match(/^Bearer ([\w.-]{1,2048})$/)?.[1]
       if (!ticket || !await unseal(env.ROOM_SECRET, "wordbuzz-rooms", ticket)) return new Response(null, { status: 403 })
-      return Response.json({ rooms: await env.DIRECTORY.getByName("public").list() })
+      return Response.json({ rooms: await env.DIRECTORY.getByName("public").list(url.searchParams.get("game")) })
     }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
         request.headers.get("Origin") !== env.APP_ORIGIN) return new Response(null, { status: 403 })
@@ -53,25 +59,25 @@ export default {
 } satisfies ExportedHandler<Env>
 
 export class Directory extends DurableObject<Env> {
-  publish(code: string, listing: RoomListing | null, expires: number) {
+  publish(code: string, listing: RoomListing | BookListing | null, expires: number) {
     if (listing) this.ctx.storage.kv.put<Listed>(code, { listing, expires })
     else this.ctx.storage.kv.delete(code)
   }
 
-  list() {
+  list(game: string | null) {
     const now = Date.now()
-    const rooms: RoomListing[] = []
+    const rooms: (RoomListing | BookListing)[] = []
     for (const [code, { listing, expires }] of [...this.ctx.storage.kv.list<Listed>()]) {
       if (expires > now) rooms.push(listing)
       else this.ctx.storage.kv.delete(code)
     }
-    return rankListings(rooms)
+    return game === "book" ? rankBooks(rooms) : rankListings(rooms.filter(room => room.game !== "book"))
   }
 }
 
 type Pending = { batch: string; totals: Totals[]; expires: number }
 type State = {
-  room?: Room
+  room?: Room | BookRoom
   published?: Listed
   expires: number
   used: { id: string; expires: number }[]
@@ -115,7 +121,7 @@ export class GameRoom extends DurableObject<Env> {
     this.save()
   }
 
-  private present(room: Room, now: number) {
+  private present(room: Room | BookRoom, now: number) {
     const online = new Set(this.sockets().map(ws => seat(ws)?.token))
     for (const player of room.players) {
       if (online.has(player.token)) player.lastSeen = now
@@ -127,7 +133,7 @@ export class GameRoom extends DurableObject<Env> {
     let next = pending.length ? retryAt : Infinity
     if (room) {
       next = Math.min(next, expires)
-      if (room.round?.phase === "playing") next = Math.min(next, room.round.endsAt)
+      if (room.round?.phase === "playing") next = Math.min(next, room.round.endsAt ?? Infinity)
       const online = new Set<string>()
       for (const ws of this.sockets()) {
         const connection = seat(ws)
@@ -152,7 +158,7 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
-  private publish(room: Room) {
+  private publish(room: Room | BookRoom) {
     const { published, expires } = this.state
     const next = listing(room)
     if (!directoryChanged(published, next, expires)) return
@@ -163,7 +169,16 @@ export class GameRoom extends DurableObject<Env> {
     this.ctx.waitUntil(this.publishing)
   }
 
-  private update(room: Room, credits: Credit[], now: number, sender?: WebSocket) {
+  private frame(room: Room | BookRoom, token: string | undefined, now: number, solutions: Solution[]) {
+    if (room.game === "book") {
+      const player = room.players.find(p => p.token === token)
+      return player && bookView(room, player, now)
+    }
+    const player = room.players.find(p => p.token === token)
+    return player && { ...view(room, player, now, true), solutions }
+  }
+
+  private update(room: Room | BookRoom, credits: Credit[], now: number, sender?: WebSocket) {
     const before = this.state.room
     const totals = batchStats(before, room, credits)
     if (totals.length) {
@@ -175,13 +190,12 @@ export class GameRoom extends DurableObject<Env> {
     this.publish(room)
     this.save()
     const hasResults = before?.round?.phase === "results" && before.number === room.number
-    const solutions = room.round?.phase === "results" && !hasResults ? solveBoard(room.round.board) : []
+    const solutions = room.game !== "book" && room.round?.phase === "results" && !hasResults ? solveBoard(room.round.board) : []
     for (const ws of this.sockets()) {
       if (ws === sender) continue
-      const token = seat(ws)?.token
-      const player = room.players.find(p => p.token === token)
-      if (!player) ws.close(4001, "Seat expired")
-      else ws.send(JSON.stringify({ status: 200, data: { game: { ...view(room, player, now, true), solutions } } }))
+      const game = this.frame(room, seat(ws)?.token, now, solutions)
+      if (!game) ws.close(4001, "Seat expired")
+      else ws.send(JSON.stringify({ status: 200, data: { game } }))
     }
   }
 
@@ -191,13 +205,14 @@ export class GameRoom extends DurableObject<Env> {
     this.present(room, now)
     const size = room.players.length
     const credits: Credit[] = []
-    if (room.round?.phase === "playing" && now >= room.round.endsAt) {
+    const settled = room.game === "book" && settle(room, now)
+    if (room.game !== "book" && room.round?.phase === "playing" && now >= room.round.endsAt) {
       expirePlayers(room, room.round.endsAt)
       credits.push(...finishRound(room, room.round))
     }
     expirePlayers(room, now)
     if (this.state.expires <= now) room.players = []
-    if (room.players.length !== size || room.round?.phase !== this.state.room?.round?.phase) {
+    if (settled || room.players.length !== size || room.round?.phase !== this.state.room?.round?.phase) {
       room.revision++
       this.update(room, credits, now)
     }
@@ -218,7 +233,8 @@ export class GameRoom extends DurableObject<Env> {
       let reply
       if (entry.action === "create" || entry.action === "solo") {
         if (room || this.state.pending.length) throw new GameError(409, "Room code busy. Try again.")
-        const created = createRoom(entry.code, entry.action === "solo", entry.name ?? "You", now, entry.userId, entry.isPublic)
+        const create = entry.game === "book" ? createBookRoom : createRoom
+        const created = create(entry.code, entry.action === "solo", entry.name ?? "You", now, entry.userId, entry.isPublic)
         room = created.room
         reply = created.reply
       } else {

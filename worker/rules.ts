@@ -1,9 +1,11 @@
-import { GameError, isRecord } from "../app/api/game/engine"
-import type { Credit, Listed, Room } from "../app/api/game/store"
+import { GameError, isRecord } from "../app/api/game/room"
+import type { BookRoom, Credit, Listed, Room } from "../app/api/game/store"
 import type { RoomListing } from "../app/game"
+import type { BookListing } from "../app/wordbook"
 import type { Totals } from "../lib/live"
 
-export function batchStats(before: Room | undefined, after: Room, credits: Credit[]) {
+export function batchStats(before: Room | BookRoom | undefined, after: Room | BookRoom, credits: Credit[]) {
+  if (before?.game === "book" || after.game === "book") return []
   if (before?.round?.phase !== "playing") return []
   const totals = new Map<string, Totals>()
   function account(userId: string) {
@@ -24,7 +26,7 @@ export function batchStats(before: Room | undefined, after: Room, credits: Credi
   return [...totals.values()]
 }
 
-export function directoryChanged(published: Listed | undefined, next: RoomListing | null, expires: number) {
+export function directoryChanged(published: Listed | undefined, next: RoomListing | BookListing | null, expires: number) {
   if (!published || !next) return Boolean(published) !== Boolean(next)
   return expires - published.expires > 300_000 || JSON.stringify(published.listing) !== JSON.stringify(next)
 }
@@ -38,7 +40,7 @@ export function command(message: string | ArrayBuffer) {
     if (!(error instanceof SyntaxError)) throw error
   }
   if (!isRecord(body) || typeof body.id !== "number" || !Number.isSafeInteger(body.id) || body.id < 1 ||
-      typeof body.action !== "string" || !["submit", "start", "rematch", "end", "leave", "transfer", "ready", "settings"].includes(body.action)) {
+      typeof body.action !== "string" || !["submit", "pass", "start", "rematch", "end", "leave", "transfer", "ready", "settings"].includes(body.action)) {
     throw new GameError(400, "Invalid message.")
   }
   return { id: body.id, action: body.action, body }

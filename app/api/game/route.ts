@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { userId } from "../../../lib/auth";
 import { limit } from "../../../lib/rate-limit";
 import { redis } from "../../../lib/redis";
-import { GameError } from "./engine";
+import { GameError } from "./room";
 import { admit } from "./admission";
 import { games } from "./games";
 
