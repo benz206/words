@@ -93,6 +93,7 @@
   line-height: 1.2;
 }
 
+.book-caption-text { display: inline-block }
 .book-caption[data-tone=draft] { background: var(--paper); box-shadow: 0 2px var(--rim) }
 .book-caption[data-tone=ready] { background: #a7f594; color: #173922; box-shadow: 0 2px #388549 }
 .book-caption[data-tone=problem] { background: #ffe1e4; color: #a4102c }
@@ -124,7 +125,10 @@
 
 .book-tile i { position: absolute; top: 5cqi; right: 8cqi; font: 1000 24cqi/1 Nunito, sans-serif }
 .book-tile[data-kind=gold] b { background: linear-gradient(135deg, #ffe98a 0 34%, #ffc21f 34% 66%, #ffd95a 66%); box-shadow: inset 0 0 0 5cqi #fff3b8 }
-.book-tile[data-kind=gray] b { background: repeating-linear-gradient(135deg, #b4b6c0 0 9cqi, #9c9faa 9cqi 18cqi); color: #1d1c28 }
+.book-tile[data-kind=gray] b { color: #1d1c28 }
+.book-tile[data-kind=gray] b, .book-counted { background: repeating-linear-gradient(135deg, #b4b6c0 0 9cqi, #9c9faa 9cqi 18cqi) }
+.book-tile b:has(.book-counted) { isolation: isolate }
+.book-counted { position: absolute; inset: 0; z-index: -1 }
 
 .book-field { position: relative; container-type: inline-size; aspect-ratio: 1 / 1.2 }
 .book-field .book-board,
@@ -150,7 +154,8 @@
   --tile-size: 15cqi;
 }
 
-[data-ready=true] > .book-tray { border: 2px solid #388549; background: #d9fbd0 }
+[data-ready=true] > .book-tray,
+.book-spelling[data-ready=true] { border: 2px solid #388549; background: #d9fbd0 }
 
 .book-cell { position: absolute; top: 0; left: 0; width: 21.25cqi; height: 21.25cqi; transform-origin: 0 0; border-radius: var(--radius) }
 button.book-cell { transition: none }
@@ -159,7 +164,8 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
 .book-cell[aria-pressed=true] { z-index: 2 }
 .book-cell[aria-pressed=false] .book-tile b { box-shadow: 0 calc(var(--depth) * 4) var(--rim) }
 .book-cell[aria-pressed=false] [data-kind=gold] b { box-shadow: 0 calc(var(--depth) * 4) var(--rim), inset 0 0 0 5cqi #fff3b8 }
-.book-field[data-ready=true] [aria-pressed=true] [data-kind=plain] b { background: #a7f594 }
+.book-field[data-ready=true] [aria-pressed=true] [data-kind=plain] b,
+.book-spelling[data-ready=true] [data-kind=plain] b { background: #a7f594 }
 
 .book-socket { background: color-mix(in srgb, var(--rim) 24%, var(--base)); box-shadow: inset 0 3px color-mix(in srgb, var(--rim) 40%, transparent) }
 
@@ -184,7 +190,8 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
 .book-play { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; max-width: 100% }
 .book-play .book-word { flex: 0 1 auto }
 .book-points { flex: none; padding: 1px 6px; border-radius: 7px; background: var(--base); font-size: 13px; font-weight: 1000; line-height: 1.3 }
-[data-best=true] .book-points { background: var(--selected); box-shadow: 0 0 0 1.5px var(--ink) }
+.book-turns [data-best=true] .book-points,
+.book-rival[data-best=true] :is(.book-said, .book-history li:first-child) .book-points { background: var(--selected); box-shadow: 0 0 0 1.5px var(--ink) }
 .book-miss { font-size: 13px; opacity: .75; white-space: nowrap }
 
 .book-rivals { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 12px clamp(10px, 1.6vw, 24px) }
@@ -209,6 +216,7 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
   box-shadow: 0 3px var(--rim);
 }
 
+.book-mini .book-socket { border-radius: var(--radius) }
 .book-mini > div { display: grid; grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: 4% }
 .book-rival[data-out=true] :is(.book-mini, .book-plate) { opacity: .42 }
 
@@ -220,14 +228,27 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
 }
 
 [data-stage=spectating] .book-rivals { row-gap: 20px }
-[data-stage=spectating] .book-seat { grid-template-rows: auto auto minmax(0, 1fr); gap: 10px }
+[data-stage=spectating] .book-rival { --tray: calc(var(--tile-size) + 8px) }
+[data-stage=spectating] .book-seat { grid-template-rows: auto auto auto minmax(0, 1fr); gap: 10px }
+.book-spelling {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  max-width: 360px;
+  height: var(--tray);
+  padding-inline: 4px;
+  border: 2px dashed color-mix(in srgb, var(--rim) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--base) 30%, var(--bg));
+}
 [data-stage=spectating] .book-seat > .book-plate { max-width: none }
-[data-stage=spectating] .book-mini { width: min(100cqw, 360px, max(54cqh, 100cqh - 130px)) }
+[data-stage=spectating] .book-mini { width: min(100cqw, 360px, max(54cqh, 100cqh - 130px) - var(--tray) - 10px) }
 [data-stage=spectating] .book-history { width: 100%; max-width: 360px }
-@container ((min-aspect-ratio: 1/1) and (min-width: 300px)) or (min-aspect-ratio: 5/4) {
-  [data-stage=spectating] .book-seat { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: auto minmax(0, 1fr) }
-  [data-stage=spectating] .book-seat > .book-plate { grid-column: 1 / -1 }
-  [data-stage=spectating] .book-mini { width: min(64cqw, 360px, calc(100cqh - 46px)) }
+@container ((min-aspect-ratio: 1/1) and (min-width: 280px)) or (min-aspect-ratio: 5/4) {
+  [data-stage=spectating] .book-seat { grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: auto minmax(0, 1fr) }
+  [data-stage=spectating] .book-seat > .book-plate, .book-spelling { grid-column: 1 / -1 }
+  [data-stage=spectating] .book-mini { width: min(64cqw, 360px, 100cqh - 56px - var(--tray)) }
 }
 
 .book-history { display: grid; align-content: start; gap: 5px; overflow-y: auto; overscroll-behavior: contain; --tile-size: 22px }
@@ -300,9 +321,8 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
   65% { transform: scale(1.08) }
 }
 
-@keyframes book-hit {
-  from { transform: translateY(8px) scale(.5); opacity: 0 }
-  45% { transform: translateY(-5px) scale(1.35); opacity: 1 }
+@keyframes book-tick {
+  from { transform: scale(1.35) }
 }
 
 @keyframes book-alarm {
@@ -313,8 +333,9 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
 @media (prefers-reduced-motion: no-preference) {
   button.book-cell { transition: translate 240ms cubic-bezier(.25, .9, .35, 1.1), scale 240ms cubic-bezier(.25, .9, .35, 1.1) }
   .book-cell .book-tile b, .book-mini .book-tile b { animation: book-drop 320ms ease-out backwards }
-  .book-health i { transition: scale 600ms 500ms ease-in-out }
-  .book-hit { animation: book-hit 420ms 350ms ease-out backwards }
+  .book-counted { transition: clip-path 90ms ease-out }
+  .book-health i { transition: scale 90ms ease-out }
+  .book-hit, :is(.book-said, .book-spelling) .book-points, [data-stage=reveal] .book-caption-text { animation: book-tick 140ms ease-out }
   .book-said > *, .book-banner p { animation: book-pop 260ms ease-out }
   .book-clock strong { animation: count-in 220ms ease-out }
   .book-alarm { animation: book-alarm 900ms ease-out forwards }
@@ -433,6 +454,11 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
   .book-side .btn { min-height: 34px; font-size: 14px }
   .book-totals dt { font-size: 12px }
   .book-totals dd { font-size: 22px }
+  @container (min-aspect-ratio: 5/4) {
+    .book-spelling { grid-area: 2 / 2 }
+    [data-stage=spectating] .book-mini { grid-area: 2 / 1 / 4; width: min(64cqw, 100cqh - 46px) }
+    [data-stage=spectating] .book-history { grid-area: 3 / 2 }
+  }
   .book-summary { gap: 7px; padding-bottom: 8px; max-height: calc(100dvh - 64px) }
   .book-summary header { display: flex; align-items: baseline; gap: 14px }
   .book-summary h1 { font-size: 26px }

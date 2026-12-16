@@ -1,4 +1,4 @@
-import { scoreTiles, spell, type Play, type Tile } from "./wordbook"
+import { countedTiles, scoreTiles, spell, type Play, type Tile } from "./wordbook"
 
 const marks = { plain: "", gold: "×2", gray: "0" }
 
@@ -8,23 +8,28 @@ export function tileName(tile: Tile) {
   return `${tile.letter}, ${kind}${points} ${points === 1 ? "point" : "points"}`
 }
 
-export function Face({ tile, hidden }: { tile: Tile; hidden?: boolean }) {
+export function Face({ tile, hidden, counted }: { tile: Tile; hidden?: boolean; counted?: number }) {
   return <span className="book-tile" data-kind={hidden ? "plain" : tile.kind} aria-hidden="true">
-    <b>{!hidden && <>{tile.letter}<i>{marks[tile.kind]}</i></>}</b>
+    <b>
+      {counted !== undefined && <span className="book-counted" style={{ clipPath: `inset(0 ${100 - counted * 100}% 0 0)` }}/>}
+      {!hidden && <>{tile.letter}<i>{marks[tile.kind]}</i></>}
+    </b>
   </span>
 }
 
-export function Word({ tiles }: { tiles: Tile[] }) {
+export function Word({ tiles, ticks = null }: { tiles: Tile[]; ticks?: number | null }) {
+  const counted = ticks === null ? [] : countedTiles(tiles, ticks)
   return <span className="book-word" role="img" aria-label={spell(tiles)}>
-    {tiles.map(tile => <Face key={tile.id} tile={tile}/>)}
+    {tiles.map((tile, index) => <Face key={tile.id} tile={tile} counted={counted[index]}/>)}
   </span>
 }
 
-export function Played({ play }: { play: Play | null }) {
+export function Played({ play, ticks = null }: { play: Play | null; ticks?: number | null }) {
   if (!play) return <span className="book-miss">No word</span>
+  const points = ticks === null ? play.score : Math.min(play.score, ticks)
   return <span className="book-play">
-    <Word tiles={play.tiles}/>
-    <span className="book-points">{play.score}<span className="sr-only"> points</span></span>
+    <Word tiles={play.tiles} ticks={ticks}/>
+    <span key={points} className="book-points">{points}<span className="sr-only"> points</span></span>
   </span>
 }
 
