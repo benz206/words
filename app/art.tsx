@@ -19,6 +19,9 @@ const icons = {
   right: <path d="m9 5 7 7-7 7"/>,
   back: <path d="M21 12H3m8-8-8 8 8 8"/>,
   copy: <><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4V3H3v12h1"/></>,
+  lock: <><rect x="4" y="10.5" width="16" height="11" rx="2.5" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>,
+  heart: <path d="M12 21C5 15.5 2 12.5 2 8.5 2 3 9 1.5 12 6.5 15 1.5 22 3 22 8.5c0 4-3 7-10 12.5Z" fill="#ff5d73"/>,
+  bolt: <path d="M13.5 2 4 14h7l-1 8 10-12.5h-7.5Z" fill="currentColor"/>,
   time: <><circle cx="12" cy="13.5" r="8.5"/><path d="M10 2h4m-2 4V3m0 6v5l3 1"/></>,
 }
 

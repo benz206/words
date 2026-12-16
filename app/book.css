@@ -1,0 +1,443 @@
+.book {
+  --field: min(38vw, 420px, calc((100dvh - 284px) / 1.2));
+  width: min(94vw, 1240px);
+  display: grid;
+  grid-template: "status status" auto "arena rivals" auto "controls rivals" auto / var(--field) minmax(0, 1fr);
+  gap: 12px clamp(18px, 3vw, 44px);
+  padding-bottom: 12px;
+}
+
+.book:where(:has(.book-rivals > :only-child)) { width: min(94vw, calc(var(--field) * 2 + 40px)) }
+
+.book-status { grid-area: status; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; height: 64px }
+.book-arena { grid-area: arena; width: var(--field) }
+.book-controls { grid-area: controls; display: flex; gap: 10px; width: var(--field) }
+.book-rivals, .book-side { grid-area: rivals; min-height: 0 }
+
+.book-status h1,
+.book-summary h1 {
+  display: flex;
+  gap: .2em;
+  min-width: 0;
+  font: 400 clamp(34px, 4.4vw, 56px)/1.05 var(--display);
+  letter-spacing: -.035em;
+  white-space: nowrap;
+}
+
+.book-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px 18px;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: 0 3px var(--ink);
+  line-height: 1.2;
+}
+
+.book-banner p { min-width: 0 }
+.book-banner p > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.book-banner p strong { font: 400 24px/1.15 var(--display) }
+.book-banner p span { font-size: 14px }
+.book-banner[data-tone=good] { background: var(--selected) }
+.book-banner[data-tone=bad] { background: #ffe1e4 }
+.book-banner[data-tone=urgent] { background: #c9203f; color: white }
+.book-banner[data-ticking=true] { padding-block: 0; padding-left: 8px }
+
+.book-clock strong {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-block: -10px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 60px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) and (min-height: 640px) {
+  .book-banner[data-ticking=true] { translate: 0 -16px; padding-right: 24px; border-radius: 24px }
+  .book-banner[data-ticking=true] p strong { font-size: 32px }
+  .book-banner[data-ticking=true] p span { font-size: 16px }
+  .book-clock strong { width: 100px; height: 100px; margin-block: -18px; font-size: 74px }
+}
+
+[data-tone=urgent] .book-clock strong { color: #c9203f }
+
+.book-alarm {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 6px #e0294b, inset 0 0 70px 12px #e0294bb0;
+  opacity: .6;
+}
+
+.book-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; margin-bottom: 6px }
+.book-head .book-plate { flex: 0 1 44% }
+.book-head .book-name { display: none }
+.book[data-solo=true] .book-head { justify-content: center }
+
+.book-caption {
+  flex: none;
+  max-width: 100%;
+  padding: 4px 11px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.book-caption[data-tone=draft] { background: var(--paper); box-shadow: 0 2px var(--rim) }
+.book-caption[data-tone=ready] { background: #a7f594; color: #173922; box-shadow: 0 2px #388549 }
+.book-caption[data-tone=problem] { background: #ffe1e4; color: #a4102c }
+
+.book-plate { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 2px 6px; width: 100%; line-height: 1.2 }
+.book-name { grid-column: 1; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 15px; font-weight: 900 }
+.book-lock { grid-column: 2; display: grid; place-items: center; width: 22px; height: 22px; margin-block: -3px; border: 1.5px solid var(--ink); border-radius: 50%; background: #9af5c8 }
+.book-lock svg { width: 12px; height: 12px }
+.book-hit { grid-column: 3; padding: 0 6px; border-radius: 7px; background: #c9203f; color: white; font-size: 14px; font-weight: 1000 }
+.book-life { grid-column: 4; display: flex; align-items: center; gap: 3px; font: 400 18px/1 var(--display); font-variant-numeric: tabular-nums }
+.book-life svg { width: 16px; height: 16px; color: var(--ink) }
+.book-health { grid-column: 1 / -1; height: 10px; border: 2px solid var(--ink); border-radius: 99px; background: var(--paper); overflow: hidden }
+.book-health i { display: block; height: 100%; background: #3ecb84; transform-origin: 0 50% }
+.book-health[data-low=true] i { background: #ff5d73 }
+
+.book-tile { display: block; position: relative; container-type: inline-size; aspect-ratio: 1 }
+.book-tile b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: clamp(1px, 4.4cqi, 3px) solid var(--rim);
+  border-radius: var(--radius);
+  background: var(--tile);
+  color: var(--ink);
+  font: 780 57cqi/1 Nunito, sans-serif;
+}
+
+.book-tile i { position: absolute; top: 5cqi; right: 8cqi; font: 1000 24cqi/1 Nunito, sans-serif }
+.book-tile[data-kind=gold] b { background: linear-gradient(135deg, #ffe98a 0 34%, #ffc21f 34% 66%, #ffd95a 66%); box-shadow: inset 0 0 0 5cqi #fff3b8 }
+.book-tile[data-kind=gray] b { background: repeating-linear-gradient(135deg, #b4b6c0 0 9cqi, #9c9faa 9cqi 18cqi); color: #1d1c28 }
+
+.book-field { position: relative; container-type: inline-size; aspect-ratio: 1 / 1.2 }
+.book-field .book-board,
+.book-tray { position: absolute; left: 0; width: 100% }
+
+.book-field .book-board {
+  bottom: 0;
+  aspect-ratio: 1;
+  border: 3px solid var(--rim);
+  border-radius: 8%;
+  background: var(--base);
+  box-shadow: 0 6px var(--rim);
+}
+
+.book-tray {
+  display: grid;
+  align-items: center;
+  height: 18cqi;
+  padding-inline: 2cqi;
+  border: 2px dashed color-mix(in srgb, var(--rim) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--base) 30%, var(--bg));
+  --tile-size: 15cqi;
+}
+
+[data-ready=true] > .book-tray { border: 2px solid #388549; background: #d9fbd0 }
+
+.book-cell { position: absolute; top: 0; left: 0; width: 21.25cqi; height: 21.25cqi; transform-origin: 0 0; border-radius: var(--radius) }
+button.book-cell { transition: none }
+button.book-cell:disabled { opacity: 1 }
+button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
+.book-cell[aria-pressed=true] { z-index: 2 }
+.book-cell[aria-pressed=false] .book-tile b { box-shadow: 0 calc(var(--depth) * 4) var(--rim) }
+.book-cell[aria-pressed=false] [data-kind=gold] b { box-shadow: 0 calc(var(--depth) * 4) var(--rim), inset 0 0 0 5cqi #fff3b8 }
+.book-field[data-ready=true] [aria-pressed=true] [data-kind=plain] b { background: #a7f594 }
+
+.book-socket { background: color-mix(in srgb, var(--rim) 24%, var(--base)); box-shadow: inset 0 3px color-mix(in srgb, var(--rim) 40%, transparent) }
+
+.book-cell[aria-pressed=true] .book-tile b,
+.book-word .book-tile b { border-radius: 0 }
+.book-cell[data-first=true] .book-tile b,
+.book-word .book-tile:first-child b { border-start-start-radius: 18%; border-end-start-radius: 18% }
+.book-cell[data-last=true] .book-tile b,
+.book-word .book-tile:last-child b { border-start-end-radius: 18%; border-end-end-radius: 18% }
+
+.book-start { position: absolute; inset: 20cqi 0 0; z-index: 3 }
+
+.book-controls .btn { min-height: 52px; padding: 0 12px }
+.book-controls .primary { flex: 1 }
+.book-controls .btn:not(.primary) { font-size: 14px; padding-inline: 11px; gap: 6px }
+.book-controls .btn:not(.primary) svg { width: 17px; height: 17px }
+
+.book-word { display: flex; align-items: center; justify-content: center; min-width: 0 }
+.book-word .book-tile { flex: 0 1 auto; width: var(--tile-size); min-width: 0 }
+.book-word .book-tile + .book-tile { margin-left: -1px }
+
+.book-play { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; max-width: 100% }
+.book-play .book-word { flex: 0 1 auto }
+.book-points { flex: none; padding: 1px 6px; border-radius: 7px; background: var(--base); font-size: 13px; font-weight: 1000; line-height: 1.3 }
+[data-best=true] .book-points { background: var(--selected); box-shadow: 0 0 0 1.5px var(--ink) }
+.book-miss { font-size: 13px; opacity: .75; white-space: nowrap }
+
+.book-rivals { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 12px clamp(10px, 1.6vw, 24px) }
+.book-rival {
+  --tile-size: clamp(22px, 13cqw, 36px);
+  container-type: size;
+  min-height: 0;
+}
+
+.book-seat { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; gap: 5px; height: 100% }
+.book-seat > .book-plate { max-width: 300px }
+.book-said { display: grid; place-items: center; width: 100%; height: calc(var(--tile-size) + 2px) }
+.book-mini {
+  width: min(100cqw, 300px, calc(100cqh - 86px));
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  grid-template: 92% / 92%;
+  border: 2px solid var(--rim);
+  border-radius: 8%;
+  background: var(--base);
+  box-shadow: 0 3px var(--rim);
+}
+
+.book-mini > div { display: grid; grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: 4% }
+.book-rival[data-out=true] :is(.book-mini, .book-plate) { opacity: .42 }
+
+.book[data-stage=spectating] {
+  width: min(94vw, 1240px);
+  height: 100%;
+  max-height: 760px;
+  grid-template: "status" auto "rivals" minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+[data-stage=spectating] .book-rivals { row-gap: 20px }
+[data-stage=spectating] .book-seat { grid-template-rows: auto auto minmax(0, 1fr); gap: 10px }
+[data-stage=spectating] .book-seat > .book-plate { max-width: none }
+[data-stage=spectating] .book-mini { width: min(100cqw, 360px, max(54cqh, 100cqh - 130px)) }
+[data-stage=spectating] .book-history { width: 100%; max-width: 360px }
+@container ((min-aspect-ratio: 1/1) and (min-width: 300px)) or (min-aspect-ratio: 5/4) {
+  [data-stage=spectating] .book-seat { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: auto minmax(0, 1fr) }
+  [data-stage=spectating] .book-seat > .book-plate { grid-column: 1 / -1 }
+  [data-stage=spectating] .book-mini { width: min(64cqw, 360px, calc(100cqh - 46px)) }
+}
+
+.book-history { display: grid; align-content: start; gap: 5px; overflow-y: auto; overscroll-behavior: contain; --tile-size: 22px }
+.book-rival .book-history li:first-child { --tile-size: 28px }
+.book-history li { display: grid; grid-template-columns: 2ch minmax(0, 1fr); align-items: center; gap: 8px }
+.book-history small { text-align: right; opacity: .75; font-variant-numeric: tabular-nums }
+.book-history .book-play { justify-content: space-between }
+.book-history .book-play .book-word { justify-content: start }
+
+.book-side { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px }
+.book-side .round-panel, .book-summary .round-panel { display: grid; min-height: 0 }
+.book[data-solo=true] { width: min(94vw, calc(var(--field) + 366px)) }
+.book-side .book-history { contain: size }
+.book-totals { flex-wrap: nowrap }
+.book-totals div { display: grid }
+.book-totals dt { font-size: 14px }
+.book-totals dd { font: 400 34px/1.05 var(--display) }
+
+.book-summary { width: min(94vw, 1180px); max-height: calc(100dvh - 88px); padding-bottom: 14px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px }
+.book-summary[data-solo=true] { width: min(92vw, 440px); grid-template-rows: auto auto minmax(0, 1fr) auto }
+.book-summary h1 { font-size: clamp(30px, 4.4vw, 54px) }
+.book-summary header p { font-size: 15px }
+.book-summary .book-history { max-height: 380px }
+.book-summary footer { display: grid; gap: 8px; width: min(100%, 420px); margin-inline: auto }
+.book-standings {
+  --tile-size: 19px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 3px 3px var(--ink);
+}
+
+.book-standings > li { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 8px 18px; padding: 10px 16px }
+.book-standings > li + li { border-top: 1.5px solid color-mix(in srgb, var(--ink) 16%, transparent) }
+.book-standings > [data-you=true] { background: color-mix(in srgb, var(--selected) 24%, var(--paper)) }
+.book-standings small { font-size: 12px }
+.book-rank { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 9px }
+.book-rank .round-place { grid-row: 1 / 3 }
+.book-rank .book-name { grid-column: 2 }
+.book-rank p { font-size: 13px; line-height: 1.3 }
+.book-rank p small { display: block }
+.book-rank p strong { font: 400 17px/1 var(--display) }
+.book-turns { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px 10px; padding-block: 3px }
+.book-turns li { display: flex; align-items: center; gap: 5px; min-width: 0; height: 22px }
+.book-turns li > small { flex: none; width: 2ch; text-align: right; opacity: .75; font-variant-numeric: tabular-nums }
+.book-turns [data-long=true] { grid-column: span 2 }
+
+.book-preview { display: grid; justify-items: center; gap: 2.2cqi; --tile-size: 8.6cqi }
+.book-preview .board { width: 84% }
+.book-preview .book-word { filter: drop-shadow(0 .5cqi var(--rim)) }
+.book-preview .book-tile b { font: 400 57cqi/1 var(--display) }
+.book-preview .board :is(.book-tile, .book-socket) { margin: 5% }
+.book-preview .board .book-tile { aspect-ratio: auto }
+.book-preview .board .book-tile b { box-shadow: 0 calc(var(--depth) * 4) var(--rim) }
+.book-preview .book-socket { border-radius: var(--radius) }
+
+@media (max-aspect-ratio: 1/1) and (max-width: 900px), (max-aspect-ratio: 4/5) {
+  .book-preview { --tile-size: min(16cqi, 7dvh) }
+}
+
+@keyframes book-drop {
+  from { transform: translateY(-55%); opacity: 0 }
+  70% { transform: translateY(5%); opacity: 1 }
+}
+
+@keyframes book-pop {
+  from { transform: scale(.6); opacity: 0 }
+  65% { transform: scale(1.08) }
+}
+
+@keyframes book-hit {
+  from { transform: translateY(8px) scale(.5); opacity: 0 }
+  45% { transform: translateY(-5px) scale(1.35); opacity: 1 }
+}
+
+@keyframes book-alarm {
+  from { opacity: 1 }
+  to { opacity: .35 }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.book-cell { transition: translate 240ms cubic-bezier(.25, .9, .35, 1.1), scale 240ms cubic-bezier(.25, .9, .35, 1.1) }
+  .book-cell .book-tile b, .book-mini .book-tile b { animation: book-drop 320ms ease-out backwards }
+  .book-health i { transition: scale 600ms 500ms ease-in-out }
+  .book-hit { animation: book-hit 420ms 350ms ease-out backwards }
+  .book-said > *, .book-banner p { animation: book-pop 260ms ease-out }
+  .book-clock strong { animation: count-in 220ms ease-out }
+  .book-alarm { animation: book-alarm 900ms ease-out forwards }
+  .book-preview .book-word .book-tile { animation: book-drop 360ms ease-out backwards }
+  .book-preview .book-word .book-tile:nth-child(2) { animation-delay: 60ms }
+  .book-preview .book-word .book-tile:nth-child(3) { animation-delay: 120ms }
+  .book-preview .book-word .book-tile:nth-child(4) { animation-delay: 180ms }
+}
+
+@media (hover: hover) {
+  button.book-cell:hover:enabled .book-tile b { filter: brightness(1.06) }
+}
+
+@media (max-width: 650px) and (min-height: 501px) {
+  .book {
+    --rivals: min(150px, 19dvh);
+    --field: min(92vw, 420px, calc((100dvh - 236px - var(--rivals)) / 1.2));
+    width: 94vw;
+    align-self: start;
+    grid-template: "status" auto "rivals" var(--rivals) "arena" auto "controls" auto / minmax(0, 1fr);
+    justify-items: center;
+    gap: 8px;
+    padding: 2px 0 0;
+  }
+  .book[data-stage=spectating] { grid-template: "status" auto "rivals" minmax(0, 1fr) / minmax(0, 1fr); padding-bottom: 10px }
+  .book:where(:has(.book-rivals[data-rows="2"])) { --rivals: min(250px, 30dvh) }
+  .book-status, .book-rivals { width: 100% }
+  .book-status { display: flex; justify-content: space-between; height: 52px; gap: 10px }
+  .book-status h1 { font-size: 27px }
+  .book-banner { flex: 0 1 auto; padding: 5px 11px; gap: 9px; border-radius: 13px }
+  .book-banner[data-ticking=true] { flex: 1 }
+  .book-banner p strong { font-size: 17px }
+  .book-banner p span { font-size: 12px }
+  .book-clock strong { width: 58px; height: 58px; margin-block: -5px; border-width: 3px; font-size: 42px }
+  .book-arena { display: grid; justify-items: center }
+  .book-arena, .book-controls { width: max(var(--field), min(92vw, 330px)) }
+  .book-head { width: 100%; height: 28px; margin-bottom: 5px }
+  .book-field { width: var(--field) }
+  .book-controls { padding-top: 4px }
+  .book-controls .btn { min-height: 46px }
+  .book-rivals { gap: 6px 10px }
+  .book-rival { --tile-size: 17px }
+  .book-seat { gap: 3px }
+  .book-rival .book-history { --tile-size: 14px }
+  .book-rival .book-history li:first-child { --tile-size: 18px }
+  [data-stage=spectating] .book-seat { gap: 6px }
+  .book-rival .book-history li { grid-template-columns: auto minmax(0, 1fr); gap: 4px }
+  .book-name { font-size: 12px }
+  .book-mini { width: min(100cqw, calc(100cqh - 56px)); border-width: 1.5px }
+  .book-life { font-size: 14px }
+  .book-life svg { width: 12px; height: 12px }
+  .book-rival .book-health { height: 7px; border-width: 1.5px }
+  .book-lock { width: 16px; height: 16px }
+  .book-lock svg { width: 9px; height: 9px }
+  .book-hit { font-size: 11px; padding: 0 4px }
+  .book-plate { gap: 1px 3px }
+  .book-points, .book-miss { font-size: 11px; padding: 0 4px }
+  .book-points { border-radius: 5px }
+  .book-side { grid-template: "totals end" auto "words words" minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 8px; width: 100% }
+  .book-side .round-panel { grid-area: words }
+  .book-side .book-totals { grid-area: totals; padding: 4px 12px }
+  .book-side .book-totals dt { font-size: 12px }
+  .book-side .book-totals dd { font-size: 21px }
+  .book-side .btn { grid-area: end; min-height: 0; font-size: 15px }
+  .book-summary { max-height: calc(100dvh - 64px) }
+  .book-standings { --tile-size: 15px }
+  .book-standings > li { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px }
+  .book-rank { grid-template-columns: auto minmax(0, 1fr) auto }
+  .book-rank .round-place { grid-row: 1 }
+  .book-rank p small { display: none }
+  .book-turns { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 2px 6px; padding: 0 }
+}
+
+@media (max-height: 500px) {
+  .book, .book[data-solo=true] {
+    --field: min(38vw, calc((100dvh - 108px) / 1.2));
+    width: 94vw;
+    grid-template: "arena status rivals" auto "arena controls rivals" minmax(0, 1fr) / var(--field) 158px minmax(0, 1fr);
+    gap: 8px 16px;
+    padding: 0 0 8px;
+  }
+  .book[data-stage=spectating] { grid-template: "status" auto "rivals" minmax(0, 1fr) / minmax(0, 1fr) }
+  [data-stage=spectating] .book-status { grid-template-columns: auto auto; justify-content: space-between }
+  [data-stage=spectating] .book-banner { min-height: 0 }
+  .book-status { grid-template-columns: minmax(0, 1fr); gap: 8px; height: auto }
+  .book-status h1 { font-size: 28px }
+  .book-banner { display: grid; justify-items: center; gap: 4px; min-height: 92px; align-content: center; padding: 6px 8px; border-radius: 13px; text-align: center }
+  .book-banner[data-ticking=true] { padding: 6px 8px }
+  .book-banner p > * { white-space: normal }
+  .book-banner p strong { font-size: 17px }
+  .book-banner p span { font-size: 12px }
+  .book-clock strong { width: 64px; height: 64px; margin: 0; border-width: 3px; font-size: 46px }
+  .book-head { height: 24px; margin-bottom: 4px }
+  .book-caption { padding: 2px 8px; font-size: 12px }
+  .book-controls { flex-direction: column; justify-content: end; width: 100%; gap: 7px }
+  .book-controls .btn { flex: none; min-height: 38px; font-size: 15px }
+  .book-controls .btn:not(.primary) { min-height: 32px }
+  .book-rivals { gap: 6px 10px }
+  .book-rival { --tile-size: 17px }
+  .book-seat { gap: 3px }
+  .book-rival .book-history { --tile-size: 14px }
+  .book-rival .book-history li:first-child { --tile-size: 18px }
+  [data-stage=spectating] .book-seat { gap: 6px }
+  .book-rival .book-history li { grid-template-columns: auto minmax(0, 1fr); gap: 4px }
+  .book-name { font-size: 12px }
+  .book-mini { width: min(100cqw, calc(100cqh - 56px)); border-width: 1.5px }
+  .book-life { font-size: 14px }
+  .book-life svg { width: 12px; height: 12px }
+  .book-health { height: 8px; border-width: 1.5px }
+  .book-lock { width: 16px; height: 16px }
+  .book-lock svg { width: 9px; height: 9px }
+  .book-hit { font-size: 11px; padding: 0 4px }
+  .book-plate { gap: 1px 3px }
+  .book-points, .book-miss { font-size: 11px; padding: 0 4px }
+  .book-side { gap: 6px }
+  .book-side .btn { min-height: 34px; font-size: 14px }
+  .book-totals dt { font-size: 12px }
+  .book-totals dd { font-size: 22px }
+  .book-summary { gap: 7px; padding-bottom: 8px; max-height: calc(100dvh - 64px) }
+  .book-summary header { display: flex; align-items: baseline; gap: 14px }
+  .book-summary h1 { font-size: 26px }
+  .book-summary header p { font-size: 13px }
+  .book-summary footer { width: 100%; grid-auto-flow: column; align-items: center; justify-content: center }
+  .book-summary .round-actions .btn { min-height: 34px; font-size: 14px }
+  .book-standings > li { grid-template-columns: 200px minmax(0, 1fr); padding: 5px 12px }
+}
