@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { bookView, createBookRoom, rankBooks, settle } from "../app/api/game/book"
+import { bookView, createBookRoom, rankBooks, settle, spectates } from "../app/api/game/book"
 import { apply, createRoom, finishRound, listing, solveBoard, view } from "../app/api/game/engine"
 import { loadDictionary } from "../app/api/game/letters"
 import { expirePlayers, GameError } from "../app/api/game/room"
@@ -178,7 +178,7 @@ export class GameRoom extends DurableObject<Env> {
     return player && { ...view(room, player, now, true), solutions }
   }
 
-  private update(room: Room | BookRoom, credits: Credit[], now: number, sender?: WebSocket) {
+  private update(room: Room | BookRoom, credits: Credit[], now: number, sender?: WebSocket, action?: string) {
     const before = this.state.room
     const totals = batchStats(before, room, credits)
     if (totals.length) {
@@ -195,7 +195,7 @@ export class GameRoom extends DurableObject<Env> {
       if (ws === sender) continue
       const game = this.frame(room, seat(ws)?.token, now, solutions)
       if (!game) ws.close(4001, "Seat expired")
-      else ws.send(JSON.stringify({ status: 200, data: { game } }))
+      else if (action !== "draft" || room.game !== "book" || spectates(room, game.youId)) ws.send(JSON.stringify({ status: 200, data: { game } }))
     }
   }
 
@@ -273,7 +273,7 @@ export class GameRoom extends DurableObject<Env> {
     try {
       const parsed = command(message)
       id = parsed.id
-      const allowed = parsed.action === "submit" ? take(current.moves, now, 8) : take(current.controls, now, 3)
+      const allowed = parsed.action === "submit" || parsed.action === "draft" ? take(current.moves, now, 8) : take(current.controls, now, 3)
       if (!allowed) throw new GameError(429, "Slow down for a moment.")
       this.advance(now)
       const room = structuredClone(this.state.room)
@@ -285,7 +285,7 @@ export class GameRoom extends DurableObject<Env> {
       if ("game" in reply) reply.game.revision = room.revision
       current.strikes = 0
       ws.serializeAttachment(current)
-      this.update(room, credits, now, ws)
+      this.update(room, credits, now, ws, parsed.action)
       ws.send(JSON.stringify({ id, status: 200, data: reply }))
       if ("ok" in reply) ws.close(1000, "Left room")
     } catch (error) {

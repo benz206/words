@@ -8,7 +8,7 @@ import { apply, createRoom, GameStore, listing, solveBoard } from "../app/api/ga
 import type { BookRoom } from "../app/api/game/store"
 import { GET } from "../app/api/rooms/route"
 import type { Session } from "../app/game"
-import { standings, type BookView, type Tile } from "../app/wordbook"
+import { countedTiles, damageCounted, standings, type BookView, type Tile } from "../app/wordbook"
 import { unseal } from "../lib/live"
 import { batchStats, command, directoryChanged } from "../worker/rules"
 
@@ -40,20 +40,24 @@ function open(...names: string[]) {
   const [host, ...guests] = names
   const { room, reply } = createBookRoom("TEST", false, host, 0, undefined, true)
   const sessions = new Map([[host, reply.session]])
-  for (const name of guests) {
-    const joined = apply(room, { action: "join", name }, 0).reply
-    assert("game" in joined && joined.session)
-    sessions.set(name, joined.session)
-  }
+  for (const name of guests) join(name, 0)
   function act(name: string, action: string, now: number, extra: object = {}) {
     return apply(room, { ...sessions.get(name), action, round: room.number, turn: room.round?.turn, ...extra }, now).reply
+  }
+  function join(name: string, now: number) {
+    const { reply } = apply(room, { action: "join", name }, now)
+    assert("game" in reply && reply.session)
+    sessions.set(name, reply.session)
+    return bookView(reply)
   }
   return {
     room,
     act,
+    join,
     poll: (name: string, now: number) => bookView(act(name, "poll", now)),
     pass: (name: string, now: number) => bookView(act(name, "pass", now)),
     attack: (name: string, path: number[], now: number) => bookView(act(name, "submit", now, { path })),
+    draft: (name: string, path: unknown, now: number) => bookView(act(name, "draft", now, { path })),
   }
 }
 
@@ -70,6 +74,10 @@ function healths(view: BookView) {
 
 function damages(view: BookView) {
   return view.fighters.map(fighter => fighter.damage)
+}
+
+function spellings(view: BookView) {
+  return view.fighters.map(fighter => fighter.spelling)
 }
 
 function ids(tiles: Tile[]) {
@@ -129,12 +137,12 @@ test("missing the deadline costs the full top score and replaces the whole board
   const resolved = poll("Ben", 10_300)
   assert.equal(resolved.turn, 2)
   assert.equal(resolved.endsAt, null)
-  assert.equal(resolved.opensAt, 14_300)
+  assert.equal(resolved.opensAt, 12_216)
   assert.deepEqual(healths(resolved), [15, 7])
   assert.deepEqual(resolved.fighters[1].plays, [null])
   assert.deepEqual(ids(resolved.fighters[1].board), Array.from({ length: 16 }, (_, index) => index + 16))
-  assert.throws(() => pass("Ben", 14_299), { status: 409 })
-  assert.equal(pass("Ben", 14_300).turn, 2)
+  assert.throws(() => pass("Ben", 12_215), { status: 409 })
+  assert.equal(pass("Ben", 12_216).turn, 2)
 })
 
 test("a poll that resolves a turn is saved, so the next turn keeps its opening time", () => {
@@ -145,24 +153,182 @@ test("a poll that resolves a turn is saved, so the next turn keeps its opening t
   assert.equal(check(10_299), false)
   assert.equal(check(10_300), true)
   assert.equal(check(10_301), false)
-  assert.equal(poll("Ben", 10_302).opensAt, 14_300)
+  assert.equal(poll("Ben", 10_302).opensAt, 11_667)
 })
 
-test("until the turn resolves, rivals and spectators learn only that a fighter has locked in", () => {
+test("counting takes longer for better words, and a scoreless turn only pauses", () => {
+  const { room, attack, pass } = start("Ava", "Ben")
+  attack("Ava", star, 5_000)
+  assert.equal(pass("Ben", 5_000).opensAt, 6_500)
+  pass("Ava", 7_000)
+  assert.equal(pass("Ben", 7_000).opensAt, 7_500)
+  deal(room, "Ava", letters, Object.fromEntries(starling.map(cell => [cell, "gold"])))
+  attack("Ava", starling, 8_000)
+  assert.equal(pass("Ben", 8_000).opensAt, 10_500)
+})
+
+test("the word on a player's tiles when the clock runs out is played for them", () => {
+  const { attack, draft, poll } = start("Ava", "Ben", "Cam")
+  assert.equal(draft("Ben", star, 4_500).endsAt, null)
+  attack("Ava", starling, 5_000)
+  draft("Cam", star, 5_001)
+  draft("Cam", cat, 10_299)
+  const view = poll("Ben", 10_300)
+  assert.deepEqual(view.fighters.map(fighter => fighter.plays.map(play => play?.score)), [[8], [4], [3]])
+  assert.deepEqual(healths(view), [15, 11, 10])
+  assert.deepEqual(view.fighters[1].spent, star)
+  assert.deepEqual(ids(view.fighters[1].board.slice(0, 5)), [16, 17, 18, 19, 4])
+})
+
+test("tiles that spell nothing playable when the clock runs out are a miss", () => {
+  for (const path of [[11, 12, 13], [9, 10], []]) {
+    const { attack, draft, poll } = start("Ava", "Ben")
+    attack("Ava", star, 5_000)
+    draft("Ben", cat, 5_001)
+    draft("Ben", path, 5_002)
+    const view = poll("Ben", 10_300)
+    assert.deepEqual(view.fighters[1].plays, [null])
+    assert.equal(view.fighters[1].spent.length, 16)
+    assert.equal(view.fighters[1].health, 11)
+  }
+})
+
+test("a drafted word is not carried into the next turn", () => {
+  const { room, attack, draft, pass, poll } = start("Ava", "Ben")
+  draft("Ben", cat, 5_000)
+  pass("Ben", 5_001)
+  attack("Ava", star, 5_002)
+  for (const name of ["Ava", "Ben"]) deal(room, name, letters)
+  attack("Ava", star, 10_000)
+  assert.deepEqual(poll("Ben", 15_300).fighters[1].plays, [null, null])
+})
+
+test("a match saved before drafts and counts existed still resolves", () => {
+  const { room, attack, poll } = start("Ava", "Ben")
+  attack("Ava", star, 5_000)
+  for (const fighter of room.round?.fighters ?? []) {
+    delete fighter.draft
+    delete fighter.lost
+    delete fighter.spent
+  }
+  const before = poll("Ben", 5_001).fighters[1]
+  assert.deepEqual([before.lost, before.spent], [0, []])
+  const view = poll("Ben", 10_300)
+  assert.deepEqual(healths(view), [15, 11])
+  assert.deepEqual(view.fighters.map(fighter => fighter.lost), [0, 4])
+})
+
+test("drafts follow the same turn rules as attacks but may hold any distinct tiles", () => {
+  const { room, act, attack, draft, pass, poll } = start("Ava", "Ben", "Cam")
+  contender(room, "Cam").health = 0
+  assert.throws(() => draft("Ava", cat, 3_999), { status: 409 })
+  for (const path of [undefined, "cat", [8, 8], [16], [-1], [1.5], ["8"], [...Array(17).keys()]]) {
+    assert.throws(() => draft("Ava", path, 5_000), { status: 400 })
+  }
+  for (const path of [[], [11], [11, 12, 13], [...Array(16).keys()]]) draft("Ava", path, 5_000)
+  assert.equal(poll("Ava", 5_000).fighters[0].locked, false)
+  for (const stale of [{ turn: 2 }, { turn: undefined }, { round: 0 }]) {
+    assert.throws(() => act("Ava", "draft", 5_000, { path: cat, ...stale }), { status: 409 })
+  }
+  assert.throws(() => draft("Cam", cat, 5_000), { status: 409 })
+  pass("Ava", 5_001)
+  assert.throws(() => draft("Ava", cat, 5_002), { status: 409 })
+  attack("Ben", cat, 5_003)
+  assert.throws(() => draft("Ben", cat, 5_004), { status: 409 })
+})
+
+test("players who are out or joined mid-match see every word being spelled, and living players see only their own", () => {
+  const { room, act, attack, draft, pass, poll, join } = start("Ava", "Ben", "Cam", "Dee")
+  contender(room, "Dee").health = 0
+  join("Eve", 5_000)
+  draft("Ava", [8, 9], 5_000)
+  attack("Ben", star, 5_000)
+  pass("Cam", 5_000)
+  for (const name of ["Dee", "Eve"]) {
+    assert.deepEqual(spellings(poll(name, 5_001)), [[8, 9], star, [], undefined])
+  }
+  for (const [index, own] of [[8, 9], star, []].entries()) {
+    const view = poll(["Ava", "Ben", "Cam"][index], 5_001)
+    assert.deepEqual(spellings(view), view.fighters.map((_, seat) => seat === index ? own : undefined))
+    assert(!/draft|queue|drawn/.test(JSON.stringify(view)))
+  }
+  act("Ava", "leave", 5_002)
+  assert.deepEqual(spellings(poll("Eve", 5_003)), [undefined, undefined, undefined, undefined])
+})
+
+test("someone who joins mid-match watches without counting as a survivor and fights in the rematch", () => {
+  const { room, act, attack, draft, pass, poll, join } = start("Ava", "Ben")
+  const seated = join("Cam", 5_000)
+  assert.equal(seated.phase, "playing")
+  assert.deepEqual(seated.roster.map(player => player.name), ["Ava", "Ben", "Cam"])
+  assert.deepEqual(seated.fighters.map(fighter => fighter.name), ["Ava", "Ben"])
+  for (const move of [() => attack("Cam", cat, 5_001), () => pass("Cam", 5_001), () => draft("Cam", cat, 5_001)]) {
+    assert.throws(move, { status: 409 })
+  }
+  contender(room, "Ben").health = 1
+  attack("Ava", star, 5_002)
+  const results = pass("Ben", 5_003)
+  assert.equal(results.phase, "results")
+  assert.deepEqual(poll("Cam", 5_004).roster.map(player => player.wins), [1, 0, 0])
+  const rematch = bookView(act("Ava", "rematch", 8_000))
+  assert.deepEqual(rematch.fighters.map(fighter => fighter.name), ["Ava", "Ben", "Cam"])
+  assert.deepEqual(draft("Cam", cat, 12_000).attack, null)
+})
+
+test("a match still holds eight people, spectators included, and solo games stay closed", () => {
+  const { join } = start("Ava", "Ben")
+  for (const name of ["Cam", "Dee", "Eve", "Fay", "Gus", "Hal"]) join(name, 5_000)
+  assert.throws(() => join("Ida", 5_000), { status: 409, retryAfterMs: undefined })
+  const { room } = createBookRoom("SOLO", true, "Ava", 0)
+  assert.throws(() => apply(room, { action: "join", name: "Ben" }, 1), { status: 404 })
+})
+
+test("a resolved turn reports the health each player really lost and the cells they emptied", () => {
+  const { room, attack, pass } = start("Ava", "Ben", "Cam", "Dee")
+  contender(room, "Cam").health = 2
+  contender(room, "Dee").health = 1
+  attack("Ava", starling, 5_000)
+  attack("Ben", star, 5_000)
+  attack("Cam", act, 5_000)
+  const first = pass("Dee", 5_000)
+  assert.deepEqual(first.fighters.map(fighter => fighter.lost), [0, 4, 2, 1])
+  assert.deepEqual(first.fighters.map(fighter => fighter.spent), [starling, star, cat, []])
+  pass("Ava", 9_000)
+  const second = pass("Ben", 9_000)
+  assert.deepEqual(second.fighters.map(fighter => fighter.lost), [0, 0, 0, 0])
+  assert.deepEqual(second.fighters.map(fighter => fighter.spent.length), [16, 16, 0, 0])
+})
+
+function tile(kind: Tile["kind"], id: number): Tile {
+  return { id, letter: "A", kind }
+}
+
+test("counting grays one point at a time, gold in halves, and skips gray tiles", () => {
+  const word = (["plain", "gold", "gray", "plain"] as const).map(tile)
+  const frames = [0, 1, 2, 3, 4, 9].map(ticks => countedTiles(word, ticks))
+  assert.deepEqual(frames, [
+    [0, 0, 0, 0], [1, 0, 0, 0], [1, .5, 0, 0], [1, 1, 0, 0], [1, 1, 0, 1], [1, 1, 0, 1],
+  ])
+})
+
+test("damage starts on the tick after a word runs out and stops at the health lost", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(ticks => damageCounted(3, 2, ticks)), [0, 0, 0, 0, 1, 2, 2])
+  assert.deepEqual([0, 1, 2].map(ticks => damageCounted(0, 2, ticks)), [0, 1, 2])
+  assert.equal(damageCounted(4, 0, 8), 0)
+})
+
+test("until the turn resolves, rivals learn only that a fighter has locked in", () => {
   for (const action of ["submit", "pass"]) {
     const { room, act, poll } = start("Ava", "Ben", "Cam")
     contender(room, "Cam").health = 0
-    const before = { Ben: poll("Ben", 5_000), Cam: poll("Cam", 5_000) }
+    const before = poll("Ben", 5_000)
     const own = bookView(act("Ava", action, 5_000, { path: starling }))
     assert.deepEqual(own.attack, action === "submit" ? starling : [])
-    for (const [name, view] of Object.entries(before)) {
-      assert.deepEqual(poll(name, 5_000), {
-        ...view,
-        endsAt: action === "submit" ? 10_000 : null,
-        fighters: view.fighters.map(fighter => ({ ...fighter, locked: fighter.name === "Ava" })),
-      })
-      assert(!/queue|drawn|cursor/.test(JSON.stringify(poll(name, 5_000))))
-    }
+    assert.deepEqual(poll("Ben", 5_000), {
+      ...before,
+      endsAt: action === "submit" ? 10_000 : null,
+      fighters: before.fighters.map(fighter => ({ ...fighter, locked: fighter.name === "Ava" })),
+    })
   }
 })
 
@@ -339,15 +505,13 @@ async function enter(store: GameStore, request: object) {
   return reply.session
 }
 
-test("someone joining mid-match is asked to retry and gets a seat once it ends", async () => {
+test("someone joining after a match gets a seat and sees its results", async () => {
   const store = new GameStore()
   const host = await enter(store, { action: "create", game: "book", name: "Ava" })
   const guest = await enter(store, { action: "join", name: "Ben", code: host.code })
   await store.dispatch({ ...host, action: "start", round: 0 }, 0)
-  const join = { action: "join", name: "Cam", code: host.code }
-  await assert.rejects(() => store.dispatch(join, 5_000), { status: 409, retryAfterMs: 10_000 })
   await store.dispatch({ ...guest, action: "leave" }, 6_000)
-  const view = bookView(await store.dispatch(join, 7_000))
+  const view = bookView(await store.dispatch({ action: "join", name: "Cam", code: host.code }, 7_000))
   assert.equal(view.phase, "results")
   assert.deepEqual(view.fighters.map(fighter => fighter.name), ["Ava", "Ben"])
   assert.deepEqual(view.roster.map(player => player.name), ["Ava", "Cam"])
@@ -459,8 +623,10 @@ test("asking for WordBook rooms gets the Worker's WordBook list", async () => {
   }
 })
 
-test("player sockets may pass a turn", () => {
-  assert.equal(command(JSON.stringify({ action: "pass", id: 1, turn: 1, round: 1 })).action, "pass")
+test("player sockets may pass a turn or share a draft", () => {
+  for (const action of ["pass", "draft"]) {
+    assert.equal(command(JSON.stringify({ action, id: 1, turn: 1, round: 1, path: [] })).action, action)
+  }
 })
 
 test("a room saved before WordBook existed still plays as WordBuzz", () => {
