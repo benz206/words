@@ -1,6 +1,6 @@
 # WordBuzz
 
-[Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to seven friends to find words on a shared board. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
+[Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to seven friends to find words on a shared board. Battle bots, or play Sting, where long words stick your rival’s tiles in honey. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
 
 ![Green tiles spell INTOLERATIONS and preview 4,200 points on a 5×5 board](screenshots/playing.png)
 
@@ -25,6 +25,22 @@ After the round, select any word in **All words** to see its path. Previews, sco
 | Room settings and ready checks | Round results | Profile and friends |
 | --- | --- | --- |
 | ![Lobby with two ready players](screenshots/lobby.png) | ![Results with a winning score and solution path](screenshots/results.png) | ![Profile with lifetime stats and a friends list](screenshots/profile.png) |
+
+## Sting, Claim, and bots
+
+![Queen Bee has stuck five tiles in honey on a 4×4 board during a Sting round](screenshots/sting.png)
+
+Choose **Battle bots** to pick an opponent and start right away, or let the leader set **Rules** and **Add bot** in any WordBuzz room.
+
+| Rules | How it changes the round |
+| --- | --- |
+| Race | Everyone scores every word they find. New rooms start here. |
+| Claim | Only the first player to find a word scores it. |
+| Sting | A word of five or more letters sticks its own tiles in honey for five seconds on the board of your highest-scoring rival who isn’t already stuck. |
+
+Bumble is easy, Hornet is medium, and Queen Bee is hard. Over 5,000 simulated 4×4, 90-second Race rounds each, their median scores were 2,400, 6,700, and 16,500.
+
+Bots take seats like anyone else and can win room trophies. A win only counts toward your profile if another person is still in the room when the round ends.
 
 ## WordBook
 
