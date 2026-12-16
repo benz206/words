@@ -68,6 +68,7 @@ export class Directory extends DurableObject<Env> {
     const now = Date.now()
     const rooms: (RoomListing | BookListing)[] = []
     for (const [code, { listing, expires }] of [...this.ctx.storage.kv.list<Listed>()]) {
+      if (listing.game !== "book") listing.rules ??= "race"
       if (expires > now) rooms.push(listing)
       else this.ctx.storage.kv.delete(code)
     }
