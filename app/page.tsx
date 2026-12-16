@@ -6,15 +6,19 @@ import { Preview, type Verdict } from "./board"
 import { Crown, Icon, Wins } from "./art"
 import { boardSizes, roundDurations, wordFiles, type GameView, type Session } from "./game"
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
+import { Book, BookRules } from "./book"
 import { ReadyButton, Round } from "./round"
 import { AccountButton } from "./profile"
 import { PublicRooms } from "./rooms"
+import { BookPreview } from "./tiles"
+import type { BookView } from "./wordbook"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
-type Action = "solo" | "create" | "join" | "submit" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
+type Action = "solo" | "create" | "join" | "submit" | "pass" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings"
 type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean }
-type Fields = { path: number[] } | { playerId: string } | { ready: boolean } | { code: string } | { isPublic: boolean } | Settings
+type Mode = "buzz" | "book"
+type Fields = { path?: number[]; turn?: number } | { game?: "book" } | { playerId: string } | { ready: boolean } | { code: string } | { isPublic: boolean; game?: "book" } | Settings
 type Transport = "http" | "restoring" | "live" | "reconnecting"
 
 function savedRoom(): Session | null {
@@ -83,10 +87,10 @@ function Dialog({ title, close, children }: { title: Panel; close: () => void; c
 }
 
 function Lobby({ game, start, transfer, settings, ready, results, busy }: {
-  game: GameView
+  game: GameView | BookView
   start: () => void
   transfer: (playerId: string) => void
-  settings: (options: Settings) => void
+  settings: (options: Settings | { isPublic: boolean }) => void
   ready: (ready: boolean) => void
   results?: () => void
   busy: boolean
@@ -98,7 +102,7 @@ function Lobby({ game, start, transfer, settings, ready, results, busy }: {
   const selecting = canTransfer && choosing
   const waiting = game.round === 0 && game.roster.length < 2
   const readyCount = game.roster.filter(player => player.ready).length
-  const startLabel = game.round ? `Start round ${game.round + 1}` : "Start game"
+  const startLabel = game.round ? `Start ${game.game === "book" ? "match" : "round"} ${game.round + 1}` : "Start game"
 
   async function copyCode() {
     try {
@@ -119,7 +123,7 @@ function Lobby({ game, start, transfer, settings, ready, results, busy }: {
       </div>
     </div>
     <div className="room-settings">
-      <label>Board
+      {game.game !== "book" && <><label>Board
         <select value={game.size} disabled={!leader || busy} onChange={event => settings({ size: Number(event.target.value), duration: game.duration })}>
           {boardSizes.map(size => <option key={size} value={size}>{size} × {size}</option>)}
         </select>
@@ -128,10 +132,13 @@ function Lobby({ game, start, transfer, settings, ready, results, busy }: {
         <select value={game.duration} disabled={!leader || busy} onChange={event => settings({ size: game.size, duration: Number(event.target.value) })}>
           {roundDurations.map(time => <option key={time} value={time}>{time} sec</option>)}
         </select>
-      </label>
+      </label></>}
       <label>Room
         <select value={game.isPublic ? "public" : "private"} disabled={!leader || busy}
-          onChange={event => settings({ size: game.size, duration: game.duration, isPublic: event.target.value === "public" })}>
+          onChange={event => {
+            const isPublic = event.target.value === "public"
+            settings(game.game === "book" ? { isPublic } : { size: game.size, duration: game.duration, isPublic })
+          }}>
           <option value="private">Private</option>
           <option value="public">Public</option>
         </select>
@@ -179,7 +186,8 @@ export default function Home() {
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [listed, setListed] = useState(false)
-  const [game, setGame] = useState<GameView | null>(null)
+  const [mode, setMode] = useState<Mode>("buzz")
+  const [game, setGame] = useState<GameView | BookView | null>(null)
   const [lobbyRound, setLobbyRound] = useState<number | null>(null)
   const [transport, setTransport] = useState<Transport>("http")
   const restoring = transport === "restoring"
@@ -233,11 +241,13 @@ export default function Home() {
     timer.current = window.setTimeout(() => setError(""), 2600)
   }
 
-  function updateGame(next: GameView) {
+  function updateGame(next: GameView | BookView) {
+    setMode(next.game ?? "buzz")
     if (next.phase === "countdown" || next.phase === "playing") setPaused(false)
     setGame(previous => {
       if (previous && previous.revision > next.revision) return previous
       if (previous && previous.revision === next.revision && previous.serverNow > next.serverNow) return previous
+      if (next.game === "book" || previous?.game === "book") return next
       if (previous?.phase === "results" && next.phase === "results" && previous.round === next.round && !next.solutions.length) {
         return { ...next, solutions: previous.solutions }
       }
@@ -433,10 +443,12 @@ export default function Home() {
   }, [])
 
   const multi = game?.mode === "multi"
-  const played = game?.players.some(player => player.id === game.youId)
+  const contestants = game?.game === "book" ? game.fighters : game?.players
+  const played = contestants?.some(player => player.id === game?.youId)
   const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && (!played || lobbyRound === game.round))
   const remaining = active && game.endsAt ? Math.max(0, game.endsAt - game.serverNow) : null
   const waiting = multi && !active
+  const book = game?.game === "book"
   const seats = game?.roster.length
   const pausedRoom = paused && waiting
   const idleMinutes = game?.isPublic ? 10 : 2
@@ -503,7 +515,7 @@ export default function Home() {
     const deadline = remaining === null ? Infinity : Date.now() + remaining
     function interval() {
       if (multi && document.hidden) return 20_000
-      if (!waiting) return 2500
+      if (!waiting) return book ? 1000 : 2500
       return seats === 1 ? 5000 : 2000
     }
     function schedule() {
@@ -531,7 +543,7 @@ export default function Home() {
       clearTimeout(timeout)
       document.removeEventListener("visibilitychange", visibility)
     }
-  }, [transport, remaining, multi, seats, waiting, pausedRoom])
+  }, [transport, remaining, multi, seats, waiting, pausedRoom, book])
 
   function close() {
     if (busy && (panel === "Join room" || panel === "Public rooms")) return
@@ -552,6 +564,8 @@ export default function Home() {
     setTransport("reconnecting")
   }
   const ready = (ready: boolean) => act("ready", { ready })
+  const wordBook = mode === "book"
+  const chosen = wordBook ? "book" : undefined
   return <main data-skin={skin}>
     <header className="flex items-center justify-between">
       {game ? <button className="utility" onClick={() => active ? open("Leave game?") : leave()}>
@@ -578,12 +592,17 @@ export default function Home() {
       </section>}
       {!game && !restoring && <section className="home">
         <div className="intro">
-          <h1>Word<span>Buzz</span></h1>
-          <p>Connect letters and find as many words as you can in <strong>90 seconds.</strong></p>
+          <h1 aria-label={wordBook ? "WordBook" : "WordBuzz"}>Word<button type="button"
+            aria-label={wordBook ? "Book, switch to WordBuzz" : "Buzz, switch to WordBook"}
+            title={wordBook ? "Switch to WordBuzz" : "Switch to WordBook"}
+            onClick={() => setMode(wordBook ? "buzz" : "book")}>{wordBook ? "Book" : "Buzz"}</button></h1>
+          {wordBook
+            ? <p>Spell the best word from the same letters as everyone else. <strong>Outscore them to hit them.</strong></p>
+            : <p>Connect letters and find as many words as you can in <strong>90 seconds.</strong></p>}
         </div>
-        <Preview/>
+        {wordBook ? <BookPreview/> : <Preview/>}
         <div className="actions">
-          <button className="btn primary" disabled={busy} onClick={() => act("solo")}><Icon name="play"/>Play solo</button>
+          <button className="btn primary" disabled={busy} onClick={() => act("solo", { game: chosen })}><Icon name="play"/>Play solo</button>
           <button className="btn" disabled={busy} onClick={() => open("Public rooms")}><Icon name="globe"/>Public rooms</button>
           <button className="btn" disabled={busy} onClick={() => openCreate(false)}><Icon name="group"/>Create room</button>
           <button className="btn" disabled={busy} onClick={() => open("Join room")}><Icon name="join"/>Join room</button>
@@ -594,7 +613,10 @@ export default function Home() {
         start={() => act(game.round ? "rematch" : "start")}
         transfer={playerId => act("transfer", { playerId })}
         results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
-      {game && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
+      {game?.game === "book" && !inLobby && <Book key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
+        tick={audio.tick} score={audio.score} miss={audio.miss}
+        clock={audio.clock} timeUp={audio.timeUp} fanfare={audio.fanfare} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
+      {game && game.game !== "book" && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
         tick={audio.tick} score={audio.score} miss={audio.miss}
         clock={audio.clock} timeUp={audio.timeUp} fanfare={audio.fanfare} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
     </div>
@@ -603,7 +625,8 @@ export default function Home() {
       <button className="btn primary" onClick={resume}>Resume</button>
     </Dialog>}
     {panel && <Dialog title={panel} close={close}>
-      {panel === "How to play" && <>
+      {panel === "How to play" && wordBook && <BookRules/>}
+      {panel === "How to play" && !wordBook && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
         <p>Share a link or code with up to seven friends. The leader can start rounds or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
         <table><tbody>
@@ -624,7 +647,7 @@ export default function Home() {
         event.preventDefault()
         if (busy || joinAt) return
         if (panel === "Join room") void act("join")
-        if (panel === "Create room") void act("create", { isPublic: listed })
+        if (panel === "Create room") void act("create", { isPublic: listed, game: chosen })
       }}>
         <label>Display name<input disabled={busy || !!joinAt} required autoComplete="nickname" maxLength={24} value={name} placeholder="Choose your name" onChange={e => setName(e.target.value)}/>
           <small>Shown to everyone in the room. Guests welcome.</small>
@@ -633,7 +656,7 @@ export default function Home() {
         {panel === "Create room" && <label className="check">
           <input type="checkbox" disabled={busy} checked={listed} onChange={event => setListed(event.target.checked)}/>List this room publicly
         </label>}
-        {panel === "Public rooms" && <PublicRooms busy={busy} join={code => void act("join", { code })} create={() => openCreate(true)}/>}
+        {panel === "Public rooms" && <PublicRooms game={chosen} busy={busy} join={code => void act("join", { code })} create={() => openCreate(true)}/>}
         {joinAt && <>
           <p role="status">Round in progress. We’ll try to join when it ends.</p>
           <button className="btn" type="button" onClick={() => setJoinAt(null)}>Cancel wait</button>
@@ -641,7 +664,7 @@ export default function Home() {
         {!joinAt && panel !== "Public rooms" && <button className="btn primary" disabled={busy || !name.trim() || (panel === "Join room" && code.length !== 4)}>{panel}</button>}
       </form>}
       {panel === "Leave game?" && <>
-        <p>You’ll lose your progress in this round.</p>
+        <p>You’ll lose your progress in this {book ? "match" : "round"}.</p>
         <button className="btn primary" onClick={leave}>Leave game</button>
       </>}
       {error && <p role="alert">{error}</p>}

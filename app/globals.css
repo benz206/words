@@ -135,7 +135,9 @@ main > header { padding: 0 3.8vw }
   letter-spacing: -.045em;
   margin-left: -.18cqi;
 }
-.intro span { color: var(--accent) }
+.intro h1 button { color: var(--accent); transform-origin: 50% 80% }
+@media (hover:hover) { .intro h1 button:hover { transform: translateY(-3%) rotate(-2deg); text-shadow: 0 .05em var(--ink) } }
+.intro h1 button:active { transform: translateY(3%) }
 .intro p { font-size: 2.07cqi; margin-top: 1.5cqi; line-height: 1.45; max-width: 40cqi; font-weight: 700; color: #585568 }
 .intro strong { font-weight: 950; color: var(--ink) }
 .actions {
@@ -272,6 +274,7 @@ dialog::backdrop { background: #19172f66; backdrop-filter: blur(4px) }
 .lobby { width: min(94vw, 490px) }
 .room-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
 .room-settings label { display: grid; gap: 3px; font-size: 14px }
+.room-settings label:only-child { grid-column: 1 / -1 }
 .room-settings select {
   min-width: 0;
   padding: 7px;

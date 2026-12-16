@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { RoomListing } from "./game"
+import type { BookListing } from "./wordbook"
 
 function TimeLeft({ endsAt, duration }: { endsAt: number; duration: number }) {
   const [now, setNow] = useState(() => Date.now())
@@ -11,12 +12,26 @@ function TimeLeft({ endsAt, duration }: { endsAt: number; duration: number }) {
   return <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} left</>
 }
 
-export function PublicRooms({ busy, join, create }: {
+function RoomDetails({ room }: { room: RoomListing | BookListing }) {
+  const open = room.game === "book" ? !room.playing : room.endsAt === null
+  return <>
+    <strong>{room.game === "book" ? "WordBook" : `${room.size} × ${room.size} · ${room.duration} sec`}</strong>
+    <small>{room.players}/8 players</small>
+    <span data-waiting={open}>
+      {open && "Waiting"}
+      {room.game === "book" && room.playing && "In a match"}
+      {room.game !== "book" && room.endsAt !== null && <TimeLeft endsAt={room.endsAt} duration={room.duration}/>}
+    </span>
+  </>
+}
+
+export function PublicRooms({ game, busy, join, create }: {
+  game?: "book"
   busy: boolean
   join: (code: string) => void
   create: () => void
 }) {
-  const [rooms, setRooms] = useState<RoomListing[]>()
+  const [rooms, setRooms] = useState<(RoomListing | BookListing)[]>()
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -26,12 +41,12 @@ export function PublicRooms({ busy, join, create }: {
       if (running || document.hidden) return
       running = true
       try {
-        const response = await fetch("/api/rooms", {
+        const response = await fetch(game ? `/api/rooms?game=${game}` : "/api/rooms", {
           cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
         })
         if (!response.ok) throw new Error(`Public rooms answered ${response.status}`)
-        const data: { rooms: RoomListing[] } = await response.json()
+        const data: { rooms: (RoomListing | BookListing)[] } = await response.json()
         setRooms(data.rooms)
         setFailed(false)
       } catch (error) {
@@ -50,7 +65,7 @@ export function PublicRooms({ busy, join, create }: {
       window.clearInterval(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [])
+  }, [game])
 
   return <>
     {failed && <p role="alert">Couldn’t load public rooms. Trying again…</p>}
@@ -64,11 +79,7 @@ export function PublicRooms({ busy, join, create }: {
         <button type="button" disabled={busy} onClick={event => {
           if (event.currentTarget.form?.reportValidity()) join(room.code)
         }}>
-          <strong>{room.size} × {room.size} · {room.duration} sec</strong>
-          <small>{room.players}/8 players</small>
-          <span data-waiting={room.endsAt === null}>
-            {room.endsAt === null ? "Waiting" : <TimeLeft endsAt={room.endsAt} duration={room.duration}/>}
-          </span>
+          <RoomDetails room={room}/>
         </button>
       </li>)}
     </ul>}

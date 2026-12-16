@@ -4,7 +4,7 @@ import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "reac
 import { Crown, Icon, Wins } from "./art"
 import { Board, useTrace, type Verdict } from "./board"
 import { Confetti } from "./confetti"
-import { previewScore, roundWinners, scoreWord, type GameView } from "./game"
+import { previewScore, roundWinners, scoreWord, type GameView, type RoomView } from "./game"
 import "./round.css"
 
 type RoundProps = {
@@ -174,7 +174,7 @@ function resultTitle(game: GameView) {
   return <><bdi className="truncate">{winners[0].name}</bdi> won round {game.round}!</>
 }
 
-export function ReadyButton({ game, ready, busy }: Pick<RoundProps, "game" | "ready" | "busy">) {
+export function ReadyButton({ game, ready, busy }: Pick<RoundProps, "ready" | "busy"> & { game: RoomView }) {
   const checked = game.roster.some(player => player.id === game.youId && player.ready)
   return <button type="button" className="btn ready" aria-pressed={checked} disabled={busy} onClick={() => ready(!checked)}>
     {checked && <Icon name="check"/>}Ready

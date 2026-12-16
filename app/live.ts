@@ -1,6 +1,7 @@
 import type { GameView, Session } from "./game"
+import type { BookView } from "./wordbook"
 
-export type GameReply = { game: GameView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
+export type GameReply = { game: GameView | BookView; session?: Session } | { error: string; retryAfterMs?: number } | { ok: true }
 export type SocketTicket = { socket: string; ticket: string }
 type Frame = { id?: number; status: number; data: GameReply }
 
@@ -10,7 +11,7 @@ export class RoomSocket {
   private pending = new Map<number, (frame?: Frame) => void>()
   readonly initial: Promise<Frame>
 
-  constructor(ticket: SocketTicket, update: (game: GameView) => void, disconnect: (event: CloseEvent) => void) {
+  constructor(ticket: SocketTicket, update: (game: GameView | BookView) => void, disconnect: (event: CloseEvent) => void) {
     this.socket = new WebSocket(ticket.socket, ["wordbuzz", ticket.ticket])
     this.initial = this.expect(0)
     this.socket.onmessage = event => {
