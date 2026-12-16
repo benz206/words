@@ -18,6 +18,9 @@ export const botLevels = {
 };
 export type BotLevel = keyof typeof botLevels;
 
+export const ruleNames = Object.keys(rulesets).filter((key): key is Rules => Object.hasOwn(rulesets, key));
+export const botNames = Object.keys(botLevels).filter((key): key is BotLevel => Object.hasOwn(botLevels, key));
+
 export type Sting = { by: string; target: string; tiles: number[]; until: number };
 
 export type Session = {
@@ -89,6 +92,11 @@ export type GameView = RoomView & {
   stings: Sting[];
   solutions: Solution[];
 };
+
+export function readiness(roster: RoomView["roster"]) {
+  const humans = roster.filter(player => !player.bot);
+  return { ready: humans.filter(player => player.ready).length, needed: humans.length - 1 };
+}
 
 export function wordProblem(word: string, found: string[], dictionary?: ReadonlySet<string>) {
   if (word.length < 3) return "Too short"

@@ -169,6 +169,29 @@ export function useGameAudio(playing: boolean) {
     if (sound.enabled && ctx) play(ctx, "wrong")
   }
 
+  function buzz() {
+    const ctx = running()
+    if (!ctx) return
+    const end = ctx.currentTime + 0.42
+    const voice = ctx.createOscillator()
+    const flutter = ctx.createOscillator()
+    const depth = ctx.createGain()
+    const envelope = ctx.createGain()
+    voice.type = "sawtooth"
+    voice.frequency.setValueAtTime(235, ctx.currentTime)
+    voice.frequency.exponentialRampToValueAtTime(130, end)
+    flutter.frequency.value = 34
+    depth.gain.value = 28
+    envelope.gain.setValueAtTime(0.07, ctx.currentTime)
+    envelope.gain.exponentialRampToValueAtTime(0.0005, end)
+    flutter.connect(depth).connect(voice.frequency)
+    voice.connect(envelope).connect(ctx.destination)
+    for (const source of [voice, flutter]) {
+      source.start()
+      source.stop(end)
+    }
+  }
+
   function clock(seconds: number) {
     const ctx = running()
     if (ctx) play(ctx, "tick", ctx.currentTime, seconds <= 3 ? 1.25 : 1)
@@ -185,7 +208,7 @@ export function useGameAudio(playing: boolean) {
   }
 
   return {
-    sound: sound.enabled, music: music.enabled, unlock, tick, score, miss, clock, timeUp, fanfare,
+    sound: sound.enabled, music: music.enabled, unlock, tick, score, miss, buzz, clock, timeUp, fanfare,
     toggleSound() { unlock(); sound.toggle() },
     toggleMusic() { unlock(); music.toggle() },
   }
