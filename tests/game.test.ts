@@ -101,7 +101,7 @@ test("existing rooms open at the original size and duration with no guests ready
   const create = Rooms.prototype.create;
   using legacy = spyOn(Rooms.prototype, "create");
   legacy.mockImplementation(function (this: Rooms, room, listed, now) {
-    for (const field of ["size", "duration", "settingsRevision", "isPublic"]) Reflect.deleteProperty(room, field);
+    for (const field of ["rules", "size", "duration", "settingsRevision", "isPublic"]) Reflect.deleteProperty(room, field);
     for (const player of room.players) Reflect.deleteProperty(player, "ready");
     return create.call(this, room, listed, now);
   });
@@ -109,10 +109,28 @@ test("existing rooms open at the original size and duration with no guests ready
   const host = await enter(store, "create", "Ava");
   const guest = await enter(store, "join", "Ben", host.session.code);
   assert.deepEqual([guest.game.size, guest.game.duration, guest.game.settingsRevision, guest.game.isPublic], [4, 90, 0, false]);
+  assert.equal(guest.game.rules, "race");
   assert.deepEqual(guest.game.roster.map(player => player.ready), [false, false]);
   const round = await play(store, host.session, "start", 0, 0);
   assert.equal(round.board.length, 16);
   assert.equal(round.endsAt, 94_000);
+});
+
+test("a round saved before rulesets and bots existed plays on to its results", async () => {
+  const get = Rooms.prototype.get;
+  using legacy = spyOn(Rooms.prototype, "get");
+  legacy.mockImplementation(async function (this: Rooms, code, now) {
+    const room = await get.call(this, code, now);
+    if (room) Reflect.deleteProperty(room, "rules");
+    if (room?.round) for (const field of ["moves", "stings"]) Reflect.deleteProperty(room.round, field);
+    return room;
+  });
+  const store = new GameStore();
+  const { session, game } = await enter(store, "solo", "Ava");
+  const { word, path } = solveBoard(game.board)[0];
+  const scored = await play(store, session, "submit", 3_000, game.round, path);
+  assert.deepEqual([scored.found, scored.taken, scored.stings, scored.rules], [[word], [], [], "race"]);
+  assert.equal((await play(store, session, "poll", 93_000)).phase, "results");
 });
 
 test("only the host changes settings and only guests set their own readiness", async () => {
@@ -489,14 +507,14 @@ test("a signed-in seat credits words only for the Google account that joined", a
 });
 
 test("a finished round credits each account once across its seats and excludes guests", () => {
-  const round: Round = { phase: "playing", board: [], endsAt: 94_000 };
+  const round: Extract<Round, { phase: "playing" }> = { phase: "playing", board: [], endsAt: 94_000, moves: [], stings: [] };
   const seats = [
     { userId: "first", score: 100 }, { userId: "first", score: 100 }, { userId: "first", score: 0 },
     { userId: "second", score: 0 }, { userId: "third", score: 100 }, { score: 100 },
   ];
   const room: Room = {
     code: "ABCD", version: "1", revision: 1, mode: "multi", hostId: "0", number: 1, round,
-    size: 4, duration: 90, settingsRevision: 0, isPublic: false,
+    rules: "race", size: 4, duration: 90, settingsRevision: 0, isPublic: false,
     players: seats.map((seat, index) => ({
       ...seat, id: String(index), token: String(index), name: String(index), lastSeen: 90_000,
       wins: 0, ready: false, found: [], wordCount: 0,
@@ -525,7 +543,7 @@ test("strangers see a public room's settings and round clock but no player names
   await store.dispatch({ action: "solo", name: "Solo", isPublic: true }, 0);
   const host = await createPublic(store);
   const guest = await enter(store, "join", "Ben", host.session.code);
-  const waiting = { code: host.session.code, players: 2, size: 4, duration: 90, endsAt: null };
+  const waiting = { code: host.session.code, players: 2, rules: "race", size: 4, duration: 90, endsAt: null };
   assert.deepEqual(await store.list(1), [waiting]);
   await play(store, host.session, "start", 2, 0);
   assert.deepEqual(await store.list(3), [{ ...waiting, endsAt: 94_002 }]);
