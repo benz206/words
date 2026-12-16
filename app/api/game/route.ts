@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
   try {
     if (socket && secret) return await admit(request, body, socket, secret);
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
-    const lobby = action === "solo" || action === "create" || action === "join";
+    const lobby = action === "solo" || action === "create" || action === "battle" || action === "join";
     const [limited, id] = await Promise.all([
       limit(request, lobby ? "lobby" : "game"),
       userId(request),

@@ -40,7 +40,7 @@ export function command(message: string | ArrayBuffer) {
     if (!(error instanceof SyntaxError)) throw error
   }
   if (!isRecord(body) || typeof body.id !== "number" || !Number.isSafeInteger(body.id) || body.id < 1 ||
-      typeof body.action !== "string" || !["submit", "pass", "start", "rematch", "end", "leave", "transfer", "ready", "settings"].includes(body.action)) {
+      typeof body.action !== "string" || !["submit", "pass", "start", "rematch", "end", "leave", "transfer", "ready", "settings", "addBot", "removeBot"].includes(body.action)) {
     throw new GameError(400, "Invalid message.")
   }
   return { id: body.id, action: body.action, body }

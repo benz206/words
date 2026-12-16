@@ -53,6 +53,19 @@ test("a sealed ticket carries the host's choice to list a new room and refuses o
   await assert.rejects(admit(request, { ...body, isPublic: "yes" }, "wss://rooms.example", secret), { status: 400 })
 })
 
+test("a sealed ticket carries a battle's bot and ruleset into a new room and refuses unknown ones", async () => {
+  const request = new NextRequest(origin + "/api/game", { headers: { origin } })
+  const body = { action: "battle", name: "Guest", level: "hornet", rules: "sting", code: "forged" }
+  const result = await admit(request, body, "wss://rooms.example", secret)
+  const { ticket } = await result.json()
+  const claims = await unseal(secret, "wordbuzz-room", ticket)
+  assert.match(String(claims?.code), /^[A-Z]{4}$/)
+  assert.deepEqual([claims?.action, claims?.name, claims?.level, claims?.rules], ["battle", "Guest", "hornet", "sting"])
+  for (const invalid of [{ level: "wasp" }, { level: undefined }, { level: "toString" }, { rules: "chess" }]) {
+    await assert.rejects(admit(request, { ...body, ...invalid }, "wss://rooms.example", secret), { status: 400 })
+  }
+})
+
 test("the room list comes from the Worker over HTTP and is never cached when the Worker refuses", async () => {
   const listed = [{ code: "ABCD", players: 2, size: 4, duration: 90, endsAt: null }]
   let healthy = true
@@ -125,6 +138,12 @@ test("room admission, oversized frames and non-JSON messages are refused on play
   for (const data of ["{", JSON.stringify({ action: "join", id: 1 }), JSON.stringify({ action: "poll", id: 2 }),
     JSON.stringify({ action: "submit", id: 3, path: Array(1024).fill(2) }), new ArrayBuffer(4)]) {
     assert.throws(() => command(data), /Invalid message/)
+  }
+})
+
+test("a player socket can add and remove bots", () => {
+  for (const action of ["addBot", "removeBot"]) {
+    assert.equal(command(JSON.stringify({ action, id: 1 })).action, action)
   }
 })
 
