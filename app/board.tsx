@@ -47,76 +47,32 @@ export function crossedTiles(from: Point, to: Point, size = 4, via: Point[] = []
   return tiles
 }
 
-const settleMs = 80
-
-type Joint = { cell: number; from: Point; since: number }
-type Line = { joints: Joint[]; spurs: Joint[] }
-
-export const emptyLine: Line = { joints: [], spurs: [] }
-
 function center(cell: number, size: number): Point {
   return { x: cell % size + 0.5, y: Math.floor(cell / size) + 0.5 }
 }
 
-function nearest(point: Point, start: Point, end: Point): Point {
-  const dx = end.x - start.x
-  const dy = end.y - start.y
-  const along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)
-  const amount = Math.min(1, Math.max(0, along))
-  return { x: start.x + dx * amount, y: start.y + dy * amount }
-}
-
-function settle({ from, since }: Joint, to: Point, now: number): Point {
-  const left = 1 - Math.min(1, (now - since) / settleMs)
-  const amount = 1 - left * left
-  return { x: from.x + (to.x - from.x) * amount, y: from.y + (to.y - from.y) * amount }
-}
-
-export function linePoints({ joints, spurs }: Line, size: number, now: number, tail?: Point): Point[] {
-  const points = joints.map(joint => settle(joint, center(joint.cell, size), now))
-  const last = points.at(-1)
-  if (!last || !tail) return points
-  return [...points, ...spurs.map(spur => settle(spur, nearest(spur.from, last, tail), now)), tail]
-}
-
-export function followPath(line: Line, path: number[], size: number, now: number, tail?: Point): Line {
-  const points = linePoints(line, size, now)
-  const split = line.joints.findIndex((joint, i) => joint.cell !== path[i])
-  const kept = split === -1 ? line.joints.length : split
-  const start = points.slice(0, kept).at(-1)
-  const added = path.slice(kept).map(cell => {
-    const to = center(cell, size)
-    return { cell, from: start && tail ? nearest(to, start, tail) : to, since: now }
-  })
-  const dropped = line.joints.slice(kept).map(({ cell }, i) => ({ cell, from: points[kept + i], since: now }))
-  return { joints: [...line.joints.slice(0, kept), ...added], spurs: added.length ? [] : dropped }
+export function linePoints(path: number[], size: number, tail?: Point): Point[] {
+  const points = path.map(cell => center(cell, size))
+  return points.length && tail ? [...points, tail] : points
 }
 
 function svgPoints(points: Point[]) {
   return points.map(({ x, y }) => `${x * 100},${y * 100}`).join(" ")
 }
 
-function draw(strokes: SVGGElement | null, line: Line, size: number, tail?: Point) {
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  const points = svgPoints(linePoints(line, size, still ? Infinity : performance.now(), tail))
+function draw(strokes: SVGGElement | null, path: number[], size: number, tail?: Point) {
+  const points = svgPoints(linePoints(path, size, tail))
   for (const stroke of strokes?.children ?? []) stroke.setAttribute("points", points)
 }
 
 export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
   const size = Math.sqrt(letters.length)
   const pointer = useRef<{ id: number; rect: DOMRect; position: Point } | null>(null)
-  const line = useRef(emptyLine)
+  const line = useRef(path)
   const strokes = useRef<SVGGElement>(null)
   useLayoutEffect(() => {
-    const started = performance.now()
-    line.current = followPath(line.current, path, size, started, pointer.current?.position)
-    let frame: number
-    function animate() {
-      draw(strokes.current, line.current, size, pointer.current?.position)
-      if (performance.now() - started < settleMs) frame = requestAnimationFrame(animate)
-    }
-    animate()
-    return () => cancelAnimationFrame(frame)
+    line.current = path
+    draw(strokes.current, path, size, pointer.current?.position)
   }, [path, size])
   function boardPoint(event: { clientX: number; clientY: number }, rect: DOMRect) {
     return { x: (event.clientX - rect.left) / rect.width * size, y: (event.clientY - rect.top) / rect.height * size }
@@ -146,7 +102,6 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
         if (!add || pointer.current || event.button !== 0 || !event.isPrimary) return
         const rect = event.currentTarget.getBoundingClientRect()
         pointer.current = { id: event.pointerId, rect, position: boardPoint(event, rect) }
-        line.current = emptyLine
         event.currentTarget.setPointerCapture(event.pointerId)
         reset?.()
         if (event.target instanceof Element) {
@@ -171,7 +126,7 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
         {add ? <g ref={strokes}>
           <polyline stroke={feedback ? "none" : "#101014"} strokeWidth="18"/>
           <polyline stroke="var(--link)" strokeWidth="13"/>
-        </g> : <polyline points={svgPoints(path.map(cell => center(cell, size)))} stroke="var(--link)" strokeWidth="20"/>}
+        </g> : <polyline points={svgPoints(linePoints(path, size))} stroke="var(--link)" strokeWidth="20"/>}
       </svg>
     </div>
   </div>
