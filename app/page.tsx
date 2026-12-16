@@ -16,7 +16,7 @@ import type { BookView } from "./wordbook"
 
 const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Battle bots" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
-type Action = "solo" | "battle" | "create" | "join" | "submit" | "pass" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings" | "addBot" | "removeBot"
+type Action = "solo" | "battle" | "create" | "join" | "submit" | "pass" | "draft" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings" | "addBot" | "removeBot"
 type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean; rules?: Rules }
 type Mode = "buzz" | "book"
 type Fields = { path?: number[]; turn?: number } | { game?: "book" } | { playerId: string } | { level: BotLevel; rules?: Rules } | { ready: boolean } | { code: string } | { isPublic: boolean; game?: "book" } | Settings
@@ -339,7 +339,7 @@ export default function Home() {
     const body = entering
       ? { action, name: playerName, code, ...fields }
       : { action, round: game?.round, settingsRevision: game?.settingsRevision, ...fields, hasResults: game?.phase === "results" }
-    const blocking = action !== "poll" && action !== "submit"
+    const blocking = action !== "poll" && action !== "submit" && action !== "draft"
     if (entering || action === "start" || action === "rematch") audio.unlock()
     if (blocking) setBusy(true)
     try {
@@ -360,6 +360,7 @@ export default function Home() {
         if (action === "submit" && [400, 409].includes(response.status)) {
           return { feedback: "rejected", reason: data.error }
         }
+        if (action === "draft" && response.status === 409) return
         if (current && [400, 403, 404].includes(response.status) && (action === "poll" || action === "leave")) {
           home()
           if ((restoring && current.code === code) || (game?.mode === "multi" && action === "poll" && response.status === 403)) {
@@ -375,6 +376,7 @@ export default function Home() {
       if (data.session || restoring) setRoomUrl(data.game.mode === "multi" ? data.game.code : undefined)
       if (data.session) {
         session.current = data.session
+        if (data.game.phase === "results") setLobbyRound(data.game.round)
         sessionStorage.setItem("room", JSON.stringify(data.session))
         if (action !== "solo") {
           setName(name.trim())
@@ -470,12 +472,12 @@ export default function Home() {
   }, [])
 
   const multi = game?.mode === "multi"
+  const book = game?.game === "book"
   const contestants = game?.game === "book" ? game.fighters : game?.players
   const played = contestants?.some(player => player.id === game?.youId)
-  const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && (!played || lobbyRound === game.round))
+  const inLobby = game?.phase === "lobby" || (multi && game?.phase === "results" && ((!book && !played) || lobbyRound === game.round))
   const remaining = active && game.endsAt ? Math.max(0, game.endsAt - game.serverNow) : null
   const waiting = multi && !active
-  const book = game?.game === "book"
   const seats = game?.roster.length
   const pausedRoom = paused && waiting
   const idleMinutes = game?.isPublic ? 10 : 2
@@ -595,7 +597,7 @@ export default function Home() {
   const chosen = wordBook ? "book" : undefined
   return <main data-skin={skin}>
     <header className="flex items-center justify-between">
-      {game ? <button className="utility" onClick={() => active ? open("Leave game?") : leave()}>
+      {game ? <button className="utility" onClick={() => active && played ? open("Leave game?") : leave()}>
         <Icon name="back"/>{game.phase === "results" && !multi ? "Home" : "Leave"}
       </button> : <button className="utility" aria-label="How to play" onClick={() => open("How to play")}><Icon name="help"/><span>How to play</span></button>}
       <div className="flex items-center gap-3">
@@ -641,8 +643,8 @@ export default function Home() {
         start={() => act(game.round ? "rematch" : "start")}
         transfer={playerId => act("transfer", { playerId })}
         addBot={level => act("addBot", { level })} removeBot={playerId => act("removeBot", { playerId })}
-        results={game.phase === "results" && played ? () => setLobbyRound(null) : undefined}/>}
-      {game?.game === "book" && !inLobby && <Book key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}
+        results={game.phase === "results" && (book || played) ? () => setLobbyRound(null) : undefined}/>}
+      {game?.game === "book" && !inLobby && <Book key={game.round} game={game} act={act} busy={busy} online={transport !== "reconnecting"} dictionary={dictionary} ready={ready}
         tick={audio.tick} score={audio.score} miss={audio.miss}
         clock={audio.clock} timeUp={audio.timeUp} fanfare={audio.fanfare} leave={leave} lobby={() => setLobbyRound(game.round)}/>}
       {game && game.game !== "book" && !inLobby && <Round key={game.round} game={game} act={act} busy={busy} dictionary={dictionary} ready={ready}

@@ -20,7 +20,7 @@ After the round, select any word in **All words** to see its path. Previews, sco
 2. The leader chooses a 3×3, 4×4, or 5×5 board and a timer of 60, 90, 120, or 180 seconds. Use **Pass crown** to change leaders.
 3. Tap **Ready** to show the leader you’re set. The leader can start at any time once a second player has joined. Changing settings or starting a round clears the ready checks.
 4. Each player tied for the highest positive score earns a trophy if at least two players finish. Wins carry across rematches until you leave the room or lose your seat.
-5. Choose **Next round** to play again or **Lobby** to invite more players. The link stays the same. Anyone trying to join during play can wait for the next opening between rounds.
+5. Choose **Next round** to play again or **Lobby** to invite more players. The link stays the same. Anyone trying to join a WordBuzz round can wait for the next opening between rounds.
 
 | Room settings and ready checks | Round results | Profile and friends |
 | --- | --- | --- |
@@ -46,19 +46,23 @@ Bots take seats like anyone else and can win room trophies. A win only counts to
 
 Press **Buzz** in the title to switch to WordBook, a turn-based battle on the same letters. Press **Book** to switch back.
 
-Pick tiles from anywhere on a 4×4 board, in any order, to spell a word. Nobody is on the clock until the first player attacks. Everyone else then has five seconds. Words stay hidden until the turn ends, then the best word hits each other player for the difference in score. Everyone starts with 15 health, and the last player standing wins the match and a trophy.
+Pick tiles from anywhere on a 4×4 board, in any order, to spell a word. Nobody is on the clock until the first player attacks. Everyone else then has five seconds. If time runs out while your letters spell a word, you attack with it. Words stay hidden until the turn ends.
+
+Everyone’s points are then counted together, one at a time. If yours run out first, you lose 1 health for each point you’re behind the best word. Spent letters are replaced when the count ends, and the next turn starts right away. Everyone starts with 15 health, and the last player standing wins the match and a trophy.
 
 | Tile | Plain | Gold | Gray |
 | --- | ---: | ---: | ---: |
 | Points | 1 | 2 | 0 |
 
-All players draw from one queue, so equal-length words bring the same new letters. Only the tiles you used are replaced. Missing a turn or choosing **New letters** scores 0 and replaces the whole board.
+All players draw from one queue, so equal-length words bring the same new letters. Only the tiles you used are replaced. Missing a turn or choosing **Pass** scores 0 and replaces the whole board.
+
+If you’re knocked out, you watch the other players spell their words live. You can also join in the middle of a match to watch, and you’ll play in the next one.
 
 Solo games have no health or clock. Try to raise your average per turn. WordBook games don’t add to your profile totals.
 
 ## Join a public room
 
-Choose **Public rooms**, enter a name, and pick a room. Each one shows its board size, round time, player count, and whether it’s waiting or how long its round has left. Pick a room mid-round to join when the round ends.
+Choose **Public rooms**, enter a name, and pick a room. Each one shows its board size, round time, player count, and whether it’s waiting or how long its round has left. Pick a WordBuzz room mid-round to join when the round ends. Pick a WordBook room mid-match to watch until the next one starts.
 
 Rooms are private unless you select **List this room publicly** when you create one. The leader can switch a room between **Private** and **Public** between rounds without clearing the ready checks. The list never shows player names or full rooms. WordBuzz and WordBook have separate lists, and a room link or code works from either one.
 
