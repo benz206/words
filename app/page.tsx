@@ -100,6 +100,7 @@ function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, resu
 }) {
   const [notice, setNotice] = useState("")
   const [choosing, setChoosing] = useState<"leader" | "bot" | null>(null)
+  const players = useRef<HTMLHeadingElement>(null)
   const leader = game.youId === game.hostId
   const { ready: readyCount, needed } = readiness(game.roster)
   const canTransfer = leader && needed > 0
@@ -163,12 +164,13 @@ function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, resu
     </div>
     <div>
       <div className="roster-heading">
-        <h3>{heading}</h3>
+        <h3 ref={players} tabIndex={-1}>{heading}</h3>
         {canAddBot && !selecting && <button disabled={busy} onClick={() => setChoosing(addingBot ? null : "bot")}>{addingBot ? "Cancel" : "Add bot"}</button>}
         {canTransfer && !addingBot && <button disabled={busy} onClick={() => setChoosing(selecting ? null : "leader")}>{selecting ? "Cancel" : "Pass crown"}</button>}
       </div>
       {addingBot && <div className="bot-levels">
         {botNames.map(level => <button key={level} disabled={busy} onClick={() => {
+          players.current?.focus()
           setChoosing(null)
           addBot(level)
         }}><Icon name="bee"/><strong>{botLevels[level].name}</strong><small>{botLevels[level].summary}</small></button>)}
@@ -191,7 +193,10 @@ function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, resu
                 transfer(player.id)
               }}>{label}</button>
               : <div>{label}{leader && player.bot && !selecting && <button className="remove" disabled={busy}
-                aria-label={`Remove ${player.name}`} title={`Remove ${player.name}`} onClick={() => removeBot(player.id)}><Icon name="close"/></button>}</div>}
+                aria-label={`Remove ${player.name}`} title={`Remove ${player.name}`} onClick={() => {
+                  players.current?.focus()
+                  removeBot(player.id)
+                }}><Icon name="close"/></button>}</div>}
           </li>
         })}
       </ul>}
