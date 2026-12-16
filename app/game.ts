@@ -27,6 +27,7 @@ export function roundWinners(players: PlayerView[]) {
 }
 
 export type RoomListing = {
+  game?: undefined;
   code: string;
   players: number;
   size: number;
@@ -40,24 +41,28 @@ export function rankListings(rooms: RoomListing[]) {
     .slice(0, 50);
 }
 
-export type GameView = {
+export type RoomView = {
   code: string;
   revision: number;
   settingsRevision: number;
-  size: number;
-  duration: number;
   isPublic: boolean;
   mode: "solo" | "multi";
   phase: "lobby" | "countdown" | "playing" | "results";
   round: number;
   youId: string;
   hostId: string;
-  players: PlayerView[];
   roster: (Pick<PlayerView, "id" | "name" | "wins"> & { ready: boolean })[];
-  activeCount: number;
-  board: string[];
   endsAt: number | null;
   serverNow: number;
+};
+
+export type GameView = RoomView & {
+  game?: undefined;
+  size: number;
+  duration: number;
+  players: PlayerView[];
+  activeCount: number;
+  board: string[];
   found: string[];
   solutions: Solution[];
 };

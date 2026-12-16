@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server"
 import { cookieToken, userId } from "../../../lib/auth"
 import { seal } from "../../../lib/live"
 import { limit } from "../../../lib/rate-limit"
-import { GameError, isRecord, playerName, roomCode, visibility } from "./engine"
+import { roomCode } from "./engine"
+import { gameChoice, GameError, isRecord, playerName, visibility } from "./room"
 
 export async function admit(request: NextRequest, body: unknown, socket: string, secret: string) {
   const host = request.headers.get("host") ?? request.nextUrl.host
@@ -18,10 +19,11 @@ export async function admit(request: NextRequest, body: unknown, socket: string,
     throw new GameError(403, "Your session has ended.")
   }
   const entry = action === "poll" ? { token } : { name: playerName(body.name), isPublic: visibility(body.isPublic) }
+  const game = creating ? gameChoice(body.game) : undefined
   const limited = await limit(request, "lobby", !cookieToken(request, "session"))
   if (limited) return limited
   const ticket = await seal(secret, "wordbuzz-room", {
-    code: code.trim().toUpperCase(), action, ...entry, userId: await userId(request), origin,
+    code: code.trim().toUpperCase(), action, game, ...entry, userId: await userId(request), origin,
   })
   return Response.json({ socket, ticket }, { headers: { "Cache-Control": "no-store" } })
 }

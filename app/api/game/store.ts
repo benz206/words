@@ -1,36 +1,54 @@
 import type { Redis } from "@upstash/redis";
-import type { GameView, PlayerView, RoomListing } from "../../game.ts";
+import type { PlayerView, RoomListing, RoomView } from "../../game.ts";
+import type { BookListing, Fighter, Tile } from "../../wordbook.ts";
 
-export type Player = PlayerView & {
+export type Seat = Pick<PlayerView, "id" | "name" | "wins"> & {
   token: string;
   userId?: string;
   ready: boolean;
-  found: string[];
   lastSeen: number;
 };
+
+export type Player = PlayerView & Seat & { found: string[] };
 
 export type Round = { board: string[]; endsAt: number } & (
   { phase: "playing" } | { phase: "results"; standings: PlayerView[] }
 );
 
-export type Room = {
+type RoomBase = {
   code: string;
   version: string;
   revision: number;
   settingsRevision: number;
+  isPublic: boolean;
+  mode: RoomView["mode"];
+  hostId: string;
+  number: number;
+};
+
+export type Room = RoomBase & {
+  game?: undefined;
   size: number;
   duration: number;
-  isPublic: boolean;
-  mode: GameView["mode"];
-  hostId: string;
   players: Player[];
-  number: number;
   round: Round | null;
+};
+
+export type Contender = Omit<Fighter, "locked"> & { drawn: number; attack: number[] | null };
+
+export type BookRound = { fighters: Contender[]; turn: number; opensAt: number } & (
+  { phase: "playing"; queue: Tile[]; endsAt: number | null } | { phase: "results"; endsAt: null }
+);
+
+export type BookRoom = RoomBase & {
+  game: "book";
+  players: Seat[];
+  round: BookRound | null;
 };
 
 export type Credit = { userId: string; stats: { points: number; words: 1 } | { rounds: 1; wins: number } };
 
-export type Listed = { listing: RoomListing; expires: number };
+export type Listed = { listing: RoomListing | BookListing; expires: number };
 
 const lifetimeSeconds = 2 * 60 * 60;
 const publicKey = "wordbuzz:public";
@@ -77,26 +95,26 @@ end
 return current`;
 
 export class Rooms {
-  private readonly local = new Map<string, { room: Room; listed: Listed | null; expires: number }>();
+  private readonly local = new Map<string, { room: Room | BookRoom; listed: Listed | null; expires: number }>();
   private lastCleanup = 0;
 
   constructor(private readonly redis?: Redis) {}
 
-  async get(code: string, now: number): Promise<Room | null> {
-    if (this.redis) return this.redis.get<Room>(`wordbuzz:room:${code}`);
+  async get(code: string, now: number): Promise<Room | BookRoom | null> {
+    if (this.redis) return this.redis.get<Room | BookRoom>(`wordbuzz:room:${code}`);
     const entry = this.local.get(code);
     if (!entry || entry.expires <= now) return null;
     return structuredClone(entry.room);
   }
 
-  async list(now: number): Promise<RoomListing[]> {
+  async list(now: number): Promise<(RoomListing | BookListing)[]> {
     const entries = this.redis
       ? await this.redis.eval<number[], Listed[]>(listRooms, [publicKey], [now])
       : Array.from(this.local.values(), entry => entry.listed);
     return entries.flatMap(entry => entry && entry.expires > now ? entry.listing : []);
   }
 
-  async create(room: Room, listed: Listed | null, now: number) {
+  async create(room: Room | BookRoom, listed: Listed | null, now: number) {
     if (this.redis) {
       const result = await this.redis.eval(createRoom, [`wordbuzz:room:${room.code}`, publicKey], [
         room.code, listed ?? "", room, lifetimeSeconds,
@@ -115,7 +133,7 @@ export class Rooms {
     return true;
   }
 
-  async update(room: Room, listed: Listed | null, previous: string, now: number, credits: Credit[]) {
+  async update(room: Room | BookRoom, listed: Listed | null, previous: string, now: number, credits: Credit[]) {
     if (this.redis) {
       const keys = [`wordbuzz:room:${room.code}`, publicKey, ...credits.map(credit => `wordbuzz:profile:${credit.userId}`)];
       const result = await this.redis.eval(updateRoom, keys, [

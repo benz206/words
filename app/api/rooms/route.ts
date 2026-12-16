@@ -1,16 +1,17 @@
 import type { RoomListing } from "../../game";
+import type { BookListing } from "../../wordbook";
 import { seal } from "../../../lib/live";
 import { limit } from "../../../lib/rate-limit";
 import { redis } from "../../../lib/redis";
 import { games } from "../game/games";
 
-async function liveRooms(socket: string, secret: string): Promise<RoomListing[]> {
-  const response = await fetch(new URL("/rooms", socket.replace(/^ws/, "http")), {
+async function liveRooms(socket: string, secret: string, path: string): Promise<(RoomListing | BookListing)[]> {
+  const response = await fetch(new URL(path, socket.replace(/^ws/, "http")), {
     headers: { Authorization: `Bearer ${await seal(secret, "wordbuzz-rooms", {})}` },
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error(`Room directory answered ${response.status}`);
-  const { rooms }: { rooms: RoomListing[] } = await response.json();
+  const { rooms }: { rooms: (RoomListing | BookListing)[] } = await response.json();
   return rooms;
 }
 
@@ -25,7 +26,10 @@ export async function GET(request: Request) {
   try {
     if (Boolean(socket) !== Boolean(secret)) throw new Error("Incomplete game configuration");
     if (!socket && !redis && process.env.NODE_ENV === "production") throw new Error("Missing Redis configuration");
-    const rooms = socket && secret ? await liveRooms(socket, secret) : await games.list();
+    const book = new URL(request.url).searchParams.get("game") === "book";
+    const path = book ? "/rooms?game=book" : "/rooms";
+    const local = () => book ? games.listBooks() : games.list();
+    const rooms = socket && secret ? await liveRooms(socket, secret, path) : await local();
     return Response.json({ rooms }, { headers: { "Cache-Control": "public, s-maxage=2, stale-while-revalidate=5" } });
   } catch (error) {
     console.error("Public rooms request failed", error instanceof Error ? error.message : "Unknown error");
