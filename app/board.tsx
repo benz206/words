@@ -24,6 +24,7 @@ type BoardProps = {
   finish?: () => void
   reset?: () => void
   feedback?: "ready" | "accepted" | "rejected" | "repeat"
+  stuck?: number[]
 }
 
 type Point = { x: number; y: number }
@@ -65,7 +66,7 @@ function draw(strokes: SVGGElement | null, path: number[], size: number, tail?: 
   for (const stroke of strokes?.children ?? []) stroke.setAttribute("points", points)
 }
 
-export function Board({ letters, path, add, finish, reset, feedback }: BoardProps) {
+export function Board({ letters, path, add, finish, reset, feedback, stuck }: BoardProps) {
   const size = Math.sqrt(letters.length)
   const pointer = useRef<{ id: number; rect: DOMRect; position: Point } | null>(null)
   const line = useRef(path)
@@ -119,7 +120,7 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
       }}
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}>
-      {letters.map((letter, i) => <div key={i} data-tile={i} className={path.includes(i) ? "tile selected" : "tile"}>
+      {letters.map((letter, i) => <div key={i} data-tile={i} data-stuck={stuck?.includes(i)} className={path.includes(i) ? "tile selected" : "tile"}>
         <span>{letter}</span>
       </div>)}
       <svg viewBox={`0 0 ${size * 100} ${size * 100}`} aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
@@ -134,12 +135,13 @@ export function Board({ letters, path, add, finish, reset, feedback }: BoardProp
 
 export type Verdict = { feedback: "accepted" } | { feedback: "rejected"; reason: string }
 
-export function useTrace({ board: letters, found, size }: GameView, dictionary: ReadonlySet<string> | undefined,
+export function useTrace({ board: letters, found, taken, stings, youId, size }: GameView, dictionary: ReadonlySet<string> | undefined,
   submit: (path: number[]) => Promise<Verdict | void>, tick: (step: number) => void, miss: () => void, score: (length: number) => void) {
   const current = useRef<number[]>([])
   const [path, setPath] = useState<number[]>([])
   const [pending, setPending] = useState<string[]>([])
-  const [verdict, setVerdict] = useState<Verdict & { word: string }>()
+  const [verdict, setVerdict] = useState<Verdict & { route: number[] }>()
+  const stuck = stings.filter(sting => sting.target === youId).flatMap(sting => sting.tiles)
   const clearPath = useRef(0)
   const timeout = useRef(0)
   useEffect(() => () => {
@@ -162,23 +164,27 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
     const last = route.at(-1)
     if (last !== undefined && !adjacent(last, index, size)) return
     if (index === route.at(-2)) update(route.slice(0, -1))
-    else if (!route.includes(index)) update([...route, index])
+    else if (!route.includes(index) && !stuck.includes(index)) update([...route, index])
     else return
     tick(current.current.length)
   }
   function spelling(route: number[]) {
     return route.map(index => letters[index]).join("")
   }
-  function problem(word: string) {
+  function problem(word: string, route: number[]) {
+    if (route.some(index => stuck.includes(index))) return "Stuck in honey"
+    if (taken.includes(word)) return "Already taken"
     if (pending.includes(word)) return "Already submitted"
     return wordProblem(word, found, dictionary)
   }
-  function show(result: Verdict) {
-    window.clearTimeout(clearPath.current)
+  function show(result: Verdict, route = current.current) {
     window.clearTimeout(timeout.current)
-    setVerdict({ ...result, word: spelling(current.current) })
+    setVerdict({ ...result, route })
     if (result.feedback === "rejected") miss()
-    clearPath.current = window.setTimeout(() => setPath([]), result.feedback === "accepted" ? 120 : 180)
+    if (route === current.current) {
+      window.clearTimeout(clearPath.current)
+      clearPath.current = window.setTimeout(() => setPath([]), result.feedback === "accepted" ? 120 : 180)
+    }
     timeout.current = window.setTimeout(() => setVerdict(undefined), result.feedback === "accepted" ? 440 : 380)
   }
   function reward(word: string) {
@@ -190,7 +196,7 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
     if (!completed.length) return
     const word = spelling(completed)
     if (completed.length === 1) return reset()
-    const reason = problem(word)
+    const reason = problem(word, completed)
     if (reason) return show({ feedback: "rejected", reason })
     setPending(entries => [...entries, word])
     if (dictionary) {
@@ -199,20 +205,24 @@ export function useTrace({ board: letters, found, size }: GameView, dictionary: 
     } else setPath([])
     const result = await submit(completed)
     setPending(entries => entries.filter(entry => entry !== word))
-    if (current.current !== completed) return
+    if (current.current !== completed) {
+      if (current.current.length && result?.feedback === "rejected") show(result, completed)
+      return
+    }
     if (!result) return reset()
     if (result.feedback === "accepted" && !dictionary) reward(word)
     if (!dictionary || result.feedback === "rejected") show(result)
   }
   const known = useMemo(() => pending.filter(word => dictionary?.has(word)), [pending, dictionary])
-  const trace = verdict?.word ?? spelling(path)
-  let feedback: BoardProps["feedback"] = verdict?.feedback
-  if (!verdict && path.length) {
-    if (found.includes(trace) || pending.includes(trace)) feedback = "repeat"
-    else if (dictionary && !problem(trace)) feedback = "ready"
+  const word = spelling(path)
+  let feedback: BoardProps["feedback"]
+  if (verdict?.route === path) feedback = verdict.feedback
+  else if (path.length) {
+    if ([found, pending, taken].some(words => words.includes(word))) feedback = "repeat"
+    else if (dictionary && !problem(word, path)) feedback = "ready"
   }
   const rejection = verdict?.feedback === "rejected" ? verdict.reason : ""
-  const earned = feedback === "ready" || feedback === "accepted"
-  return { letters, path, add, finish, reset, trace, feedback: path.length ? feedback : undefined,
+  const earned = verdict ? verdict.feedback === "accepted" : feedback === "ready"
+  return { letters, path, add, finish, reset, stuck, trace: verdict ? spelling(verdict.route) : word, feedback,
     rejection, pending: known, earned }
 }

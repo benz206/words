@@ -1,8 +1,8 @@
 import type { Redis } from "@upstash/redis";
-import type { PlayerView, RoomListing, RoomView } from "../../game.ts";
+import type { PlayerView, RoomListing, RoomView, Rules, Sting } from "../../game.ts";
 import type { BookListing, Fighter, Tile } from "../../wordbook.ts";
 
-export type Seat = Pick<PlayerView, "id" | "name" | "wins"> & {
+export type Seat = Pick<PlayerView, "id" | "name" | "bot" | "wins"> & {
   token: string;
   userId?: string;
   ready: boolean;
@@ -11,8 +11,10 @@ export type Seat = Pick<PlayerView, "id" | "name" | "wins"> & {
 
 export type Player = PlayerView & Seat & { found: string[] };
 
+export type BotMove = { at: number; botId: string; word: string; path: number[] };
+
 export type Round = { board: string[]; endsAt: number } & (
-  { phase: "playing" } | { phase: "results"; standings: PlayerView[] }
+  { phase: "playing"; moves: BotMove[]; stings: Sting[] } | { phase: "results"; standings: PlayerView[] }
 );
 
 type RoomBase = {
@@ -28,6 +30,7 @@ type RoomBase = {
 
 export type Room = RoomBase & {
   game?: undefined;
+  rules: Rules;
   size: number;
   duration: number;
   players: Player[];

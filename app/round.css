@@ -1,6 +1,6 @@
 .round-view {
   --board-size: min(36vw, 420px, calc(100dvh - 250px));
-  width: min(calc(var(--board-size) + 366px), 94vw);
+  width: min(calc(var(--board-size) + 392px), 94vw);
   color: var(--ink);
 }
 
@@ -39,6 +39,17 @@
   margin: 0;
   font-size: clamp(34px, 4.8vw, 62px);
   letter-spacing: -.035em;
+}
+
+.round-heading h1 small {
+  display: inline-block;
+  padding: .12em .5em;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffd34e;
+  font-size: .46em;
+  letter-spacing: 0;
+  vertical-align: .28em;
 }
 
 .round-results .round-heading h1 {
@@ -170,6 +181,30 @@
   border-color: #a4102c;
 }
 
+.round-view .tile[data-stuck=true] { background: #ffc12e }
+
+.tile[data-stuck=true]::before {
+  content: "";
+  position: absolute;
+  inset: -7% -7% -30%;
+  z-index: 1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 138' preserveAspectRatio='none'%3E%3Cpath d='M6 24Q6 5 24 5H88Q106 5 106 24V120q0 10-7 10t-7-10V50Q92 36 80 35q-8-1-12 4t-12 4-12-5-10-3Q21 37 20 50V80q0 10-7 10T6 80Z' fill='%23f39a0b' stroke='%23693100' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 27q0-12 12-12h22M99 92v24' fill='none' stroke='%23fff3c4' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+.round-trace .sting-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 2px var(--rim);
+  white-space: nowrap;
+}
+.round-trace .sting-note[data-hit=true] { background: #ffc12e; box-shadow: 0 2px #693100 }
+.sting-note svg { width: 1.4em; height: 1.4em }
+.sting-note bdi { display: inline-block; max-width: 13em; vertical-align: bottom }
+
 .countdown {
   display: grid;
   place-items: center;
@@ -262,6 +297,15 @@
   to { transform: scale(1) }
 }
 
+@keyframes stung {
+  20%, 60% { transform: translateX(-1.6cqi) rotate(-.6deg) }
+  40%, 80% { transform: translateX(1.6cqi) rotate(.6deg) }
+}
+
+@keyframes drip {
+  from { clip-path: inset(0 0 100%) }
+}
+
 @keyframes release-line {
   to { opacity: 0 }
 }
@@ -275,6 +319,8 @@
   [data-intro=true] > .board .tile:nth-child(4n) { animation-delay: 48ms }
   .board[data-feedback=accepted] .tiles svg { animation: release-line 120ms ease-out forwards }
   .board[data-feedback=rejected] .tiles svg { animation: release-line 110ms 70ms ease-out forwards }
+  [data-stung=true] > .board { animation: stung 340ms ease-out }
+  .tile[data-stuck=true]::before { animation: drip 420ms ease-out }
   .round-view:not(.round-results) .round-score strong { animation: score-pop 230ms ease-out }
 }
 
@@ -402,9 +448,17 @@
 }
 
 .round-place {
+  position: relative;
   min-width: 25px;
   background: var(--base);
   text-align: center;
+}
+
+.round-place .bot {
+  position: absolute;
+  right: -8px;
+  bottom: -1px;
+  font-size: 13px;
 }
 
 .round-empty {

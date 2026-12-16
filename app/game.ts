@@ -1,6 +1,27 @@
 export const boardSizes = [3, 4, 5];
 export const roundDurations = [60, 90, 120, 180];
 export const wordFiles = ["enable1.txt", "yawl-short.txt"];
+export const stingLength = 5;
+export const stingMs = 5_000;
+
+export const rulesets = {
+  race: { name: "Race", summary: "Everyone scores every word they find." },
+  claim: { name: "Claim", summary: "Only the first player to find a word scores it." },
+  sting: { name: "Sting", summary: "Words of five or more letters stick your top rival’s tiles in honey." },
+};
+export type Rules = keyof typeof rulesets;
+
+export const botLevels = {
+  bumble: { name: "Bumble", summary: "Easy" },
+  hornet: { name: "Hornet", summary: "Medium" },
+  queen: { name: "Queen Bee", summary: "Hard" },
+};
+export type BotLevel = keyof typeof botLevels;
+
+export const ruleNames = Object.keys(rulesets).filter((key): key is Rules => Object.hasOwn(rulesets, key));
+export const botNames = Object.keys(botLevels).filter((key): key is BotLevel => Object.hasOwn(botLevels, key));
+
+export type Sting = { by: string; target: string; tiles: number[]; until: number };
 
 export type Session = {
   code: string;
@@ -10,6 +31,7 @@ export type Session = {
 export type PlayerView = {
   id: string;
   name: string;
+  bot?: BotLevel;
   score: number;
   wordCount: number;
   wins: number;
@@ -30,6 +52,7 @@ export type RoomListing = {
   game?: undefined;
   code: string;
   players: number;
+  rules: Rules;
   size: number;
   duration: number;
   endsAt: number | null;
@@ -51,7 +74,7 @@ export type RoomView = {
   round: number;
   youId: string;
   hostId: string;
-  roster: (Pick<PlayerView, "id" | "name" | "wins"> & { ready: boolean })[];
+  roster: (Pick<PlayerView, "id" | "name" | "bot" | "wins"> & { ready: boolean })[];
   endsAt: number | null;
   serverNow: number;
 };
@@ -60,12 +83,20 @@ export type GameView = RoomView & {
   game?: undefined;
   size: number;
   duration: number;
+  rules: Rules;
   players: PlayerView[];
   activeCount: number;
   board: string[];
   found: string[];
+  taken: string[];
+  stings: Sting[];
   solutions: Solution[];
 };
+
+export function readiness(roster: RoomView["roster"]) {
+  const humans = roster.filter(player => !player.bot);
+  return { ready: humans.filter(player => player.ready).length, needed: humans.length - 1 };
+}
 
 export function wordProblem(word: string, found: string[], dictionary?: ReadonlySet<string>) {
   if (word.length < 3) return "Too short"

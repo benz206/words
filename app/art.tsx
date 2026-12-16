@@ -1,4 +1,8 @@
+import { botLevels, type BotLevel } from "./game"
+
 const icons = {
+  bee: <><path d="M11 9.5C5.5 9 5 2.5 8.5 2.5S12.5 6 11.5 9.5m1 0C12 5 15 1.5 18 3s.5 6.5-5 6.5" fill="#fff"/><ellipse cx="11.5" cy="15" rx="8.5" ry="5.7" fill="#ffd34e"/><path d="M9.5 9.7v10.6m5-10.6v10.6M20 15h2.5"/></>,
+  honey: <><path d="M12 2.5C9.5 7 5 10.7 5 15a7 7 0 0 0 14 0c0-4.3-4.5-8-7-12.5Z" fill="#ffae1a"/><path d="M8.7 15a3.3 3.3 0 0 0 3 3.3" stroke="#fff" strokeWidth="2"/></>,
   refresh: <path d="M20 9a8.5 8.5 0 1 0 0 6m0-12v6h-6"/>,
   trophy: <path d="M6 4h12v4c0 5-3 8-6 8s-6-3-6-8V4ZM6 6H2c0 5 2 7 6 7m10-7h4c0 5-2 7-6 7m-4 3v5m-4 0h8" fill="#ffd34e"/>,
   link: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>,
@@ -27,6 +31,15 @@ const icons = {
 
 export function Crown() {
   return <span className="crown" role="img" aria-label="Room leader" title="Room leader"><Icon name="crown"/></span>
+}
+
+export function Bot({ level }: { level: BotLevel }) {
+  const label = `${botLevels[level].summary} bot`
+  return <span className="bot" role="img" aria-label={label} title={label}><Icon name="bee"/></span>
+}
+
+export function Stuck() {
+  return <span className="bot" role="img" aria-label="Stuck in honey" title="Stuck in honey"><Icon name="honey"/></span>
 }
 
 export function Wins({ count }: { count: number }) {

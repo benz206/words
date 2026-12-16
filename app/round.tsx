@@ -1,10 +1,10 @@
 "use client"
 
-import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
-import { Crown, Icon, Wins } from "./art"
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
+import { Bot, Crown, Icon, Stuck, Wins } from "./art"
 import { Board, useTrace, type Verdict } from "./board"
 import { Confetti } from "./confetti"
-import { previewScore, roundWinners, scoreWord, type GameView, type RoomView } from "./game"
+import { previewScore, readiness, roundWinners, rulesets, scoreWord, type GameView, type RoomView } from "./game"
 import "./round.css"
 
 type RoundProps = {
@@ -17,6 +17,7 @@ type RoundProps = {
   tick: (step: number) => void
   score: (length: number) => void
   miss: () => void
+  buzz: () => void
   clock: (seconds: number) => void
   timeUp: () => void
   fanfare: () => void
@@ -48,6 +49,32 @@ function useSeconds(game: GameView) {
   return seconds
 }
 
+function useLiveStings(game: GameView) {
+  const { stings, serverNow } = game
+  const skew = useRef(Infinity)
+  const [cleared, setCleared] = useState(0)
+
+  useEffect(() => {
+    skew.current = Math.min(skew.current, Date.now() - serverNow)
+    let timer: number
+    function wait(now: number) {
+      const next = Math.min(...stings.map(sting => sting.until).filter(until => until > now))
+      if (next === Infinity) return
+      timer = window.setTimeout(() => {
+        setCleared(next)
+        wait(next)
+      }, next + skew.current - Date.now())
+    }
+    wait(serverNow)
+    return () => window.clearTimeout(timer)
+  }, [stings, serverNow])
+
+  return useMemo(() => {
+    const now = Math.max(cleared, game.serverNow)
+    return { ...game, stings: game.stings.filter(sting => sting.until > now) }
+  }, [game, cleared])
+}
+
 function Timer({ seconds }: { seconds: number }) {
   return <div className="round-timer" role="timer" aria-label="Time remaining" data-urgent={seconds <= 10}>
     <Icon name="time"/>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
@@ -57,11 +84,15 @@ function Timer({ seconds }: { seconds: number }) {
 function Rankings({ game }: { game: GameView }) {
   const players = [...game.players].sort((left, right) => right.score - left.score)
   const winners = game.phase === "results" ? roundWinners(players) : []
+  const stuck = game.stings.map(sting => sting.target)
   return <ol className="round-ranks">
     {players.map(player => <li key={player.id} data-you={player.id === game.youId}>
-      <span className="round-place" data-winner={winners.includes(player)}>{players.findIndex(item => item.score === player.score) + 1}</span>
+      <span className="round-place" data-winner={winners.includes(player)}>
+        {players.findIndex(item => item.score === player.score) + 1}{stuck.includes(player.id) && <Stuck/>}
+      </span>
       <span className="round-player" title={player.name}>
         {player.id === game.hostId && <Crown/>}
+        {player.bot && <Bot level={player.bot}/>}
         <bdi className="truncate">{player.name}</bdi>
         {player.id === game.youId && <small>(you)</small>}
       </span>
@@ -110,7 +141,19 @@ const Score = memo(function Score({ game }: { game: GameView }) {
   </div>
 })
 
-function Playing({ game, dictionary, act, tick, score, miss, clock, timeUp }: Pick<RoundProps, "game" | "dictionary" | "act" | "tick" | "score" | "miss" | "clock" | "timeUp">) {
+function StingNote({ game }: { game: GameView }) {
+  const hit = game.stings.find(sting => sting.target === game.youId)
+  const sting = hit ?? game.stings.findLast(sting => sting.by === game.youId)
+  const rival = game.players.find(player => player.id === (hit ? sting?.by : sting?.target))
+  if (!rival) return null
+  const name = <bdi className="truncate">{rival.name}</bdi>
+  return <span className="sting-note" data-hit={Boolean(hit)}>
+    <Icon name="bee"/><span>{hit ? <>{name} stung you!</> : <>You stung {name}!</>}</span>
+  </span>
+}
+
+function Playing({ game: latest, dictionary, act, tick, score, miss, buzz, clock, timeUp }: Omit<RoundProps, "busy" | "lobby" | "ready" | "fanfare" | "leave">) {
+  const game = useLiveStings(latest)
   const seconds = useSeconds(game)
   const roundSeconds = game.duration
   const previous = useRef(seconds)
@@ -132,19 +175,25 @@ function Playing({ game, dictionary, act, tick, score, miss, clock, timeUp }: Pi
   const { pending, ...board } = useTrace(game, dictionary, path => act("submit", { path }), tick, miss, score)
   const display = useMemo(() => previewScore(game, pending), [game, pending])
   const { trace } = board
+  const hitUntil = game.stings.find(sting => sting.target === game.youId)?.until
+  const hit = useEffectEvent(() => buzz())
+  useEffect(() => {
+    if (hitUntil) hit()
+  }, [hitUntil])
   const solo = game.mode === "solo"
   const earned = board.earned && trace
-  let caption = display.found.length ? "" : "Drag across letters to make a word"
+  let caption: ReactNode = display.found.length ? "" : "Drag across letters to make a word"
+  if (game.stings.some(sting => sting.by === game.youId || sting.target === game.youId)) caption = <StingNote game={game}/>
   if (countdown && solo) caption = "Get ready to play"
   if (countdown && !solo) caption = `Room ${game.code} · ${game.activeCount} ${game.activeCount === 1 ? "player" : "players"}`
   if (!seconds) caption = "Time’s up!"
   return <section className="round-view">
     <header className="round-heading">
-      <h1>{solo ? "Solo round" : `Round ${game.round}`}</h1>
+      <h1>{solo ? "Solo round" : `Round ${game.round}`}{game.rules !== "race" && <> <small>{rulesets[game.rules].name}</small></>}</h1>
       <Timer seconds={Math.min(seconds, roundSeconds)}/>
     </header>
     <div className="round-layout">
-      <div className="round-board-column" data-intro={intro && seconds === roundSeconds}>
+      <div className="round-board-column" data-intro={intro && seconds === roundSeconds} data-stung={board.stuck.length > 0}>
         <div className="round-trace" aria-live="polite" data-long={trace.length > 14}>
           {seconds > 0 && board.rejection && <span className="rejected">{trace} · {board.rejection}</span>}
           {seconds > 0 && earned && <span className="earned">{earned} (+{scoreWord(earned)})</span>}
@@ -186,6 +235,7 @@ function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "gam
   const solution = game.solutions.find(item => item.word === word)
   const host = game.youId === game.hostId
   const multi = game.mode === "multi"
+  const { ready: readyCount, needed } = readiness(game.roster)
   return <section className="round-view round-results">
     <header className="round-heading"><h1>{resultTitle(game)}</h1></header>
     <div className="round-layout">
@@ -197,8 +247,8 @@ function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "gam
         <Score game={game}/>
         <RoundPanel game={game} select={select} selected={word}/>
         {multi && <p className="next-settings" role="status">
-          Next · {game.size}×{game.size} · {game.duration}s
-          {game.roster.length > 1 && <> · {game.roster.filter(player => player.ready).length}/{game.roster.length - 1} ready</>}
+          Next · {rulesets[game.rules].name} · {game.size}×{game.size} · {game.duration}s
+          {needed > 0 && <> · {readyCount}/{needed} ready</>}
         </p>}
         <div className="round-actions">
           {host ? <button type="button" className="btn primary" disabled={busy} onClick={() => void act("rematch")}>
@@ -211,7 +261,7 @@ function Results({ game, act, leave, lobby, busy, ready }: Pick<RoundProps, "gam
   </section>
 }
 
-export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, clock, timeUp, fanfare, ready }: RoundProps) {
+export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, miss, buzz, clock, timeUp, fanfare, ready }: RoundProps) {
   const phase = useRef(game.phase)
   const [watched] = useState(game.phase !== "results")
   const finish = useEffectEvent(() => fanfare())
@@ -226,5 +276,5 @@ export function Round({ game, dictionary, act, tick, score, leave, lobby, busy, 
       {watched && won && <Confetti/>}
     </>
   }
-  return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss} clock={clock} timeUp={timeUp}/>
+  return <Playing game={game} dictionary={dictionary} act={act} tick={tick} score={score} miss={miss} buzz={buzz} clock={clock} timeUp={timeUp}/>
 }
