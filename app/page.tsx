@@ -5,7 +5,7 @@ import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
 import { Bot, Crown, Icon, Wins } from "./art"
 import { BattleOptions } from "./battle"
-import { boardSizes, botLevels, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
+import { boardSizes, botLevels, maxPlayers, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { Book, BookRules } from "./book"
 import { ReadyButton, Round } from "./round"
@@ -104,11 +104,11 @@ function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, resu
   const leader = game.youId === game.hostId
   const { ready: readyCount, needed } = readiness(game.roster)
   const canTransfer = leader && needed > 0
-  const canAddBot = leader && game.game !== "book" && game.roster.length < 8
+  const canAddBot = leader && game.game !== "book" && game.roster.length < maxPlayers
   const selecting = canTransfer && choosing === "leader"
   const addingBot = canAddBot && choosing === "bot"
   const waiting = game.round === 0 && game.roster.length < 2
-  let heading = `Players · ${game.roster.length}/8`
+  let heading = `Players · ${game.roster.length}/${maxPlayers}`
   if (selecting) heading = "Choose a leader"
   if (addingBot) heading = "Choose a bot"
   const startLabel = game.round ? `Start ${game.game === "book" ? "match" : "round"} ${game.round + 1}` : "Start game"
@@ -664,7 +664,7 @@ export default function Home() {
       {panel === "How to play" && wordBook && <BookRules/>}
       {panel === "How to play" && !wordBook && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
-        <p>Share a link or code with up to seven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
+        <p>Share a link or code with up to eleven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
         <p className="rules-help">In <strong>Claim</strong>, only the first player to find a word scores it. In <strong>Sting</strong>, words of five or more letters stick your top rival’s tiles in honey for five seconds.</p>
         <table><tbody>
           <tr><th>Letters</th><td>3</td><td>4</td><td>5</td><td>6</td></tr>

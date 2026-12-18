@@ -1,6 +1,7 @@
 import { unseal } from "../../../../lib/live"
 import { redis } from "../../../../lib/redis"
 import { isRecord } from "../room"
+import { maxPlayers } from "../../../game"
 
 const credit = `
 if not redis.call("SET", KEYS[1], "1", "NX", "EX", 172800) then return 0 end
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   const ticket = request.headers.get("authorization")?.match(/^Bearer ([\w.-]{1,8192})$/)?.[1]
   if (!secret || !ticket || !redis) return new Response(null, { status: 403 })
   const payload = await unseal(secret, "wordbuzz-stats", ticket)
-  if (!payload || typeof payload.batch !== "string" || !Array.isArray(payload.totals) || payload.totals.length > 8) {
+  if (!payload || typeof payload.batch !== "string" || !Array.isArray(payload.totals) || payload.totals.length > maxPlayers) {
     return new Response(null, { status: 403 })
   }
   const keys = [`wordbuzz:batch:${payload.batch}`]

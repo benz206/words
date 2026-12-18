@@ -1,4 +1,5 @@
 export const boardSizes = [3, 4, 5];
+export const maxPlayers = 12;
 export const roundDurations = [60, 90, 120, 180];
 export const wordFiles = ["enable1.txt", "yawl-short.txt"];
 export const stingLength = 5;

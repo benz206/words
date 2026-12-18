@@ -1,13 +1,14 @@
 import { randomInt, randomUUID } from "node:crypto";
-import type { RoomListing } from "../../game.ts";
+import { maxPlayers, type RoomListing } from "../../game.ts";
 import { attackSeconds, revealMs, scoreTiles, spell, startingHealth, type BookListing, type BookView, type Tile } from "../../wordbook.ts";
-import { dice, loadDictionary, rollDice } from "./letters.ts";
+import { loadDictionary, rollBoard } from "./letters.ts";
 import { checkSettings, expirePlayers, findPlayer, GameError, playerName, recentlySeen, removePlayer, setReady, transferHost, visibility, type Applied } from "./room.ts";
 import type { BookRoom, BookRound, Contender, Seat } from "./store.ts";
 
 type Match = Extract<BookRound, { phase: "playing" }>;
 
-const boardCells = 16;
+const boardSize = 4;
+const boardCells = boardSize ** 2;
 const graceMs = 300;
 
 function tileKind(): Tile["kind"] {
@@ -19,7 +20,7 @@ function tileKind(): Tile["kind"] {
 
 function draw(queue: Tile[], from: number, count: number) {
   while (queue.length < from + count) {
-    for (const letter of rollDice(dice)) queue.push({ id: queue.length, letter, kind: tileKind() });
+    for (const letter of rollBoard(boardSize)) queue.push({ id: queue.length, letter, kind: tileKind() });
   }
   return queue.slice(from, from + count);
 }
@@ -159,7 +160,7 @@ export function bookView(room: BookRoom, player: Seat, now: number): BookView {
 }
 
 export function bookListing({ code, isPublic, players, round }: BookRoom): BookListing | null {
-  if (!isPublic || !players.length || players.length >= 8) return null;
+  if (!isPublic || !players.length || players.length >= maxPlayers) return null;
   return { game: "book", code, players: players.length, playing: round?.phase === "playing" };
 }
 
@@ -251,7 +252,7 @@ export function applyBook(room: BookRoom, request: Record<string, unknown>, now:
     if (room.mode === "solo") throw new GameError(404, "Room not found.");
     const name = playerName(request.name);
     settle(room, now);
-    if (room.players.length >= 8) throw new GameError(409, "This room is full.");
+    if (room.players.length >= maxPlayers) throw new GameError(409, "This room is full.");
     return { reply: welcome(room, seat(room, name, now, userId), now), changed: true, credits: [] };
   }
   const player = findPlayer(room.players, request.token, userId);

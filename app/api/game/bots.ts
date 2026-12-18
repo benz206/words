@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { botLevels, type BotLevel, type Solution } from "../../game.ts";
+import { botLevels, maxPlayers, type BotLevel, type Solution } from "../../game.ts";
 import { betweenRounds, GameError } from "./room.ts";
 import { award, refusal } from "./scoring.ts";
 import type { BotMove, Room } from "./store.ts";
@@ -12,7 +12,7 @@ const habits: Record<BotLevel, { secondsPerWord: number; longest: number; shortn
 
 export function addBot(room: Room, level: BotLevel) {
   betweenRounds(room, "Change bots between multiplayer rounds.");
-  if (room.players.length >= 8) throw new GameError(409, "This room is full.");
+  if (room.players.length >= maxPlayers) throw new GameError(409, "This room is full.");
   const base = botLevels[level].name;
   const taken = room.players.filter(player => player.bot).map(player => player.name);
   let name = base;

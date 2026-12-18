@@ -3,7 +3,8 @@ import { spyOn, test } from "bun:test";
 import { crossedTiles } from "../app/board";
 import { createRoom, finishRound, GameStore, listing, solveBoard } from "../app/api/game/engine.ts";
 import { Rooms, type Room, type Round } from "../app/api/game/store.ts";
-import { previewScore, rankListings, scoreWord, wordProblem, type Session } from "../app/game.ts";
+import { isBalanced, rollBoard } from "../app/api/game/letters.ts";
+import { boardSizes, previewScore, rankListings, scoreWord, wordProblem, type Session } from "../app/game.ts";
 
 async function enter(store: GameStore, action: "solo" | "create" | "join", name: string, code?: string) {
   const reply = await store.dispatch({ action, name, code }, 0);
@@ -339,7 +340,7 @@ test("rooms enforce capacity, transfer host on leave, and expire after inactivit
   const store = new GameStore();
   const host = await enter(store, "create", "Ava");
   const guest = await enter(store, "join", "Ben", host.session.code);
-  for (let i = 0; i < 6; i++) await enter(store, "join", String(i), host.session.code);
+  for (let i = 0; i < 10; i++) await enter(store, "join", String(i), host.session.code);
   await assert.rejects(() => enter(store, "join", "Extra", host.session.code), /full/);
   await assert.rejects(() => play(store, { ...host.session, token: host.game.youId }, "poll", 1), /session has ended/);
   await store.dispatch({ ...host.session, action: "leave" }, 2);
@@ -459,10 +460,10 @@ test("the last player can continue a multiplayer room after the round", async ()
   assert.equal(next.round, round.round + 1);
 });
 
-test("a new host can join when all eight previous players have timed out", async () => {
+test("a new host can join when all twelve previous players have timed out", async () => {
   const store = new GameStore();
   const { session } = await enter(store, "create", "Ava");
-  for (let i = 0; i < 7; i++) await enter(store, "join", String(i), session.code);
+  for (let i = 0; i < 11; i++) await enter(store, "join", String(i), session.code);
   const joined = await store.dispatch({ action: "join", name: "Ben", code: session.code }, 45_000);
   assert("game" in joined);
   assert.equal(joined.game.hostId, joined.game.youId);
@@ -559,10 +560,10 @@ test("a public room leaves the list while full, when everyone leaves, and once i
   const store = new GameStore();
   const host = await createPublic(store);
   const guests = [];
-  for (let i = 0; i < 7; i++) guests.push(await enter(store, "join", String(i), host.session.code));
+  for (let i = 0; i < 11; i++) guests.push(await enter(store, "join", String(i), host.session.code));
   assert.deepEqual(await store.list(1), []);
   await store.dispatch({ ...guests[0].session, action: "leave" }, 2);
-  assert.equal((await store.list(3))[0].players, 7);
+  assert.equal((await store.list(3))[0].players, 11);
   for (const { session } of [host, ...guests.slice(1)]) await store.dispatch({ ...session, action: "leave" }, 4);
   assert.deepEqual(await store.list(5), []);
   await createPublic(store);
@@ -605,4 +606,22 @@ test("waiting rooms come before the soonest finishing rounds and the list stops 
   const crowd = Array.from({ length: 50 }, () => waiting);
   assert(rankListings([soon, ...crowd]).every(entry => entry.endsAt === null));
   assert.equal(rankListings([soon, ...crowd]).length, 50);
+});
+
+test("rolled boards have enough vowels and no letter filling a whole row", () => {
+  for (const size of boardSizes) {
+    for (let roll = 0; roll < 2_000; roll++) {
+      const board = rollBoard(size);
+      assert.equal(board.length, size ** 2);
+      assert(board.filter(letter => "AEIOU".includes(letter)).length >= Math.floor(size ** 2 / 4));
+      assert(board.every(letter => board.filter(other => other === letter).length < size));
+    }
+  }
+});
+
+test("a board is unbalanced with too few vowels or too many of one letter", () => {
+  assert(isBalanced(Array.from("STARELINODESATRE"), 4));
+  assert(!isBalanced(Array.from("STRNLDSTRNLDSTAE"), 4));
+  assert(!isBalanced(Array.from("SSSSELINODEAATRE"), 4));
+  for (const size of boardSizes) assert(isBalanced(Array.from("STARELINODESATRE".repeat(2).slice(0, size ** 2)), size));
 });
