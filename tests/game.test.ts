@@ -3,7 +3,8 @@ import { spyOn, test } from "bun:test";
 import { crossedTiles } from "../app/board";
 import { createRoom, finishRound, GameStore, listing, solveBoard } from "../app/api/game/engine.ts";
 import { Rooms, type Room, type Round } from "../app/api/game/store.ts";
-import { previewScore, rankListings, scoreWord, wordProblem, type Session } from "../app/game.ts";
+import { isBalanced, rollBoard } from "../app/api/game/letters.ts";
+import { boardSizes, previewScore, rankListings, scoreWord, wordProblem, type Session } from "../app/game.ts";
 
 async function enter(store: GameStore, action: "solo" | "create" | "join", name: string, code?: string) {
   const reply = await store.dispatch({ action, name, code }, 0);
@@ -605,4 +606,22 @@ test("waiting rooms come before the soonest finishing rounds and the list stops 
   const crowd = Array.from({ length: 50 }, () => waiting);
   assert(rankListings([soon, ...crowd]).every(entry => entry.endsAt === null));
   assert.equal(rankListings([soon, ...crowd]).length, 50);
+});
+
+test("rolled boards have enough vowels and no letter filling a whole row", () => {
+  for (const size of boardSizes) {
+    for (let roll = 0; roll < 2_000; roll++) {
+      const board = rollBoard(size);
+      assert.equal(board.length, size ** 2);
+      assert(board.filter(letter => "AEIOU".includes(letter)).length >= Math.floor(size ** 2 / 4));
+      assert(board.every(letter => board.filter(other => other === letter).length < size));
+    }
+  }
+});
+
+test("a board is unbalanced with too few vowels or too many of one letter", () => {
+  assert(isBalanced(Array.from("STARELINODESATRE"), 4));
+  assert(!isBalanced(Array.from("STRNLDSTRNLDSTAE"), 4));
+  assert(!isBalanced(Array.from("SSSSELINODEAATRE"), 4));
+  for (const size of boardSizes) assert(isBalanced(Array.from("STARELINODESATRE".repeat(2).slice(0, size ** 2)), size));
 });

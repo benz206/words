@@ -4,7 +4,7 @@ import { adjacent, boardSizes, maxPlayers, rankListings, roundDurations, roundWi
 import type { BookListing, BookView } from "../../wordbook.ts";
 import { addBot, planMoves, playBots, removeBot } from "./bots.ts";
 import { applyBook, bookListing, createBookRoom, rankBooks } from "./book.ts";
-import { dice, loadDictionary, rollDice } from "./letters.ts";
+import { loadDictionary, rollBoard } from "./letters.ts";
 import { botLevel, checkSettings, expirePlayers, findPlayer, gameChoice, GameError, isRecord, playerName, recentlySeen, removePlayer, ruleset, setReady, transferHost, visibility, type Applied, type Reply } from "./room.ts";
 import { award, refusal, traceWord, type Playing } from "./scoring.ts";
 import { Rooms, type BookRoom, type Credit, type Listed, type Player, type Room } from "./store.ts";
@@ -55,14 +55,12 @@ export function solveBoard(board: string[]): Solution[] {
 
 function startRound(room: Room, now: number) {
   const cells = room.size ** 2;
-  const pool = cells > dice.length ? [...dice, ...dice] : dice;
   const minSolutions = room.size === 3 ? 12 : 65;
   let board: string[];
   let solutions: Solution[];
   let attempts = 0;
   do {
-    board = rollDice(pool);
-    board.length = cells;
+    board = rollBoard(room.size);
     solutions = solveBoard(board);
     attempts++;
   } while (solutions.length < minSolutions && attempts < 12);

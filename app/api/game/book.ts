@@ -1,13 +1,14 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { maxPlayers, type RoomListing } from "../../game.ts";
 import { attackSeconds, revealMs, scoreTiles, spell, startingHealth, type BookListing, type BookView, type Tile } from "../../wordbook.ts";
-import { dice, loadDictionary, rollDice } from "./letters.ts";
+import { loadDictionary, rollBoard } from "./letters.ts";
 import { checkSettings, expirePlayers, findPlayer, GameError, playerName, recentlySeen, removePlayer, setReady, transferHost, visibility, type Applied } from "./room.ts";
 import type { BookRoom, BookRound, Contender, Seat } from "./store.ts";
 
 type Match = Extract<BookRound, { phase: "playing" }>;
 
-const boardCells = 16;
+const boardSize = 4;
+const boardCells = boardSize ** 2;
 const graceMs = 300;
 
 function tileKind(): Tile["kind"] {
@@ -19,7 +20,7 @@ function tileKind(): Tile["kind"] {
 
 function draw(queue: Tile[], from: number, count: number) {
   while (queue.length < from + count) {
-    for (const letter of rollDice(dice)) queue.push({ id: queue.length, letter, kind: tileKind() });
+    for (const letter of rollBoard(boardSize)) queue.push({ id: queue.length, letter, kind: tileKind() });
   }
   return queue.slice(from, from + count);
 }
