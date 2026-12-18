@@ -118,7 +118,7 @@ test("only the host adds and removes bots, between multiplayer rounds and within
   ]);
   assert.equal(game.settingsRevision, 0);
   assert.throws(() => act(room, "Ava", "removeBot", 1, { playerId: seated(room, "Ben").id }), { status: 400 });
-  for (let seat = 5; seat < 8; seat++) act(room, "Ava", "addBot", 1, { level: "hornet" });
+  for (let seat = 5; seat < 12; seat++) act(room, "Ava", "addBot", 1, { level: "hornet" });
   assert.throws(() => act(room, "Ava", "addBot", 1, { level: "hornet" }), { status: 409 });
   act(room, "Ava", "start", 1);
   assert.throws(() => act(room, "Ava", "removeBot", 2, { playerId: seated(room, "Hornet").id }), { status: 409 });

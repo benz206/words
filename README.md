@@ -1,6 +1,6 @@
 # WordBuzz
 
-[Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to seven friends to find words on a shared board. Battle bots, or play Sting, where long words stick your rival’s tiles in honey. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
+[Play WordBuzz](https://playwordbuzz.vercel.app) solo or race up to eleven friends to find words on a shared board. Battle bots, or play Sting, where long words stick your rival’s tiles in honey. Start with a 4×4 grid and 90 seconds, or choose your own multiplayer settings.
 
 ![Green tiles spell INTOLERATIONS and preview 4,200 points on a 5×5 board](screenshots/playing.png)
 

@@ -275,10 +275,10 @@ test("someone who joins mid-match watches without counting as a survivor and fig
   assert.deepEqual(draft("Cam", cat, 12_000).attack, null)
 })
 
-test("a match still holds eight people, spectators included, and solo games stay closed", () => {
+test("a match still holds twelve people, spectators included, and solo games stay closed", () => {
   const { join } = start("Ava", "Ben")
-  for (const name of ["Cam", "Dee", "Eve", "Fay", "Gus", "Hal"]) join(name, 5_000)
-  assert.throws(() => join("Ida", 5_000), { status: 409, retryAfterMs: undefined })
+  for (const name of ["Cam", "Dee", "Eve", "Fay", "Gus", "Hal", "Ida", "Jo", "Kit", "Lou"]) join(name, 5_000)
+  assert.throws(() => join("Max", 5_000), { status: 409, retryAfterMs: undefined })
   const { room } = createBookRoom("SOLO", true, "Ava", 0)
   assert.throws(() => apply(room, { action: "join", name: "Ben" }, 1), { status: 404 })
 })

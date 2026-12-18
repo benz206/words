@@ -5,7 +5,7 @@ import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
 import { Bot, Crown, Icon, Wins } from "./art"
 import { BattleOptions } from "./battle"
-import { boardSizes, botLevels, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
+import { boardSizes, botLevels, maxPlayers, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { Book, BookRules } from "./book"
 import { ReadyButton, Round } from "./round"
@@ -104,11 +104,11 @@ function Lobby({ game, start, transfer, addBot, removeBot, settings, ready, resu
   const leader = game.youId === game.hostId
   const { ready: readyCount, needed } = readiness(game.roster)
   const canTransfer = leader && needed > 0
-  const canAddBot = leader && game.game !== "book" && game.roster.length < 8
+  const canAddBot = leader && game.game !== "book" && game.roster.length < maxPlayers
   const selecting = canTransfer && choosing === "leader"
   const addingBot = canAddBot && choosing === "bot"
   const waiting = game.round === 0 && game.roster.length < 2
-  let heading = `Players · ${game.roster.length}/8`
+  let heading = `Players · ${game.roster.length}/${maxPlayers}`
   if (selecting) heading = "Choose a leader"
   if (addingBot) heading = "Choose a bot"
   const startLabel = game.round ? `Start ${game.game === "book" ? "match" : "round"} ${game.round + 1}` : "Start game"

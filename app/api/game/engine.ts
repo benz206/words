@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Redis } from "@upstash/redis";
-import { adjacent, boardSizes, rankListings, roundDurations, roundWinners, type BotLevel, type GameView, type PlayerView, type RoomListing, type Rules, type Solution } from "../../game.ts";
+import { adjacent, boardSizes, maxPlayers, rankListings, roundDurations, roundWinners, type BotLevel, type GameView, type PlayerView, type RoomListing, type Rules, type Solution } from "../../game.ts";
 import type { BookListing, BookView } from "../../wordbook.ts";
 import { addBot, planMoves, playBots, removeBot } from "./bots.ts";
 import { applyBook, bookListing, createBookRoom, rankBooks } from "./book.ts";
@@ -145,7 +145,7 @@ export function listing(room: Room | BookRoom): RoomListing | BookListing | null
 export function listing(room: Room | BookRoom): RoomListing | BookListing | null {
   if (room.game === "book") return bookListing(room);
   const { code, rules, size, duration, round, players } = room;
-  if (!room.isPublic || !players.length || players.length >= 8) return null;
+  if (!room.isPublic || !players.length || players.length >= maxPlayers) return null;
   return { code, players: players.length, rules, size, duration, endsAt: round?.phase === "playing" ? round.endsAt : null };
 }
 
@@ -187,7 +187,7 @@ export function apply(room: Room | BookRoom, request: Record<string, unknown>, n
       throw new GameError(409, "This room is playing a round.", room.round.endsAt - now);
     }
     expirePlayers(room, now);
-    if (room.players.length >= 8) throw new GameError(409, "This room is full.");
+    if (room.players.length >= maxPlayers) throw new GameError(409, "This room is full.");
     return { reply: joinRoom(room, name, now, userId), changed: true, credits };
   }
   const player = findPlayer(room.players, request.token, userId);

@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import type { RoomListing } from "../../game.ts";
+import { maxPlayers, type RoomListing } from "../../game.ts";
 import { attackSeconds, revealMs, scoreTiles, spell, startingHealth, type BookListing, type BookView, type Tile } from "../../wordbook.ts";
 import { dice, loadDictionary, rollDice } from "./letters.ts";
 import { checkSettings, expirePlayers, findPlayer, GameError, playerName, recentlySeen, removePlayer, setReady, transferHost, visibility, type Applied } from "./room.ts";
@@ -159,7 +159,7 @@ export function bookView(room: BookRoom, player: Seat, now: number): BookView {
 }
 
 export function bookListing({ code, isPublic, players, round }: BookRoom): BookListing | null {
-  if (!isPublic || !players.length || players.length >= 8) return null;
+  if (!isPublic || !players.length || players.length >= maxPlayers) return null;
   return { game: "book", code, players: players.length, playing: round?.phase === "playing" };
 }
 
@@ -251,7 +251,7 @@ export function applyBook(room: BookRoom, request: Record<string, unknown>, now:
     if (room.mode === "solo") throw new GameError(404, "Room not found.");
     const name = playerName(request.name);
     settle(room, now);
-    if (room.players.length >= 8) throw new GameError(409, "This room is full.");
+    if (room.players.length >= maxPlayers) throw new GameError(409, "This room is full.");
     return { reply: welcome(room, seat(room, name, now, userId), now), changed: true, credits: [] };
   }
   const player = findPlayer(room.players, request.token, userId);
