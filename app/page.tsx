@@ -664,7 +664,7 @@ export default function Home() {
       {panel === "How to play" && wordBook && <BookRules/>}
       {panel === "How to play" && !wordBook && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
-        <p>Share a link or code with up to seven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
+        <p>Share a link or code with up to eleven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
         <p className="rules-help">In <strong>Claim</strong>, only the first player to find a word scores it. In <strong>Sting</strong>, words of five or more letters stick your top rival’s tiles in honey for five seconds.</p>
         <table><tbody>
           <tr><th>Letters</th><td>3</td><td>4</td><td>5</td><td>6</td></tr>
