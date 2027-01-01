@@ -299,7 +299,7 @@ button.book-cell:focus-visible { z-index: 3; outline-offset: 2px }
 .book-turns [data-long=true] { grid-column: span 2 }
 
 .book-preview { display: grid; justify-items: center; gap: 2.2cqi; --tile-size: 8.6cqi }
-.book-preview .board { width: 84% }
+.book-preview .board { width: 75% }
 .book-preview .book-word { filter: drop-shadow(0 .5cqi var(--rim)) }
 .book-preview .book-tile b { font: 400 57cqi/1 var(--display) }
 .book-preview .board :is(.book-tile, .book-socket) { margin: 5% }
