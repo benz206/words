@@ -60,6 +60,18 @@ If you’re knocked out, you watch the other players spell their words live. You
 
 Solo games have no health or clock. Try to raise your average per turn. WordBook games don’t add to your profile totals.
 
+## Imposter Who
+
+Choose **Imposter Who** on the home page, or open [/imposter](https://playwordbuzz.vercel.app/imposter), for a party game on one shared phone.
+
+1. Add 3 to 12 players, pick word categories, and choose how many imposters to hide. Blank names become Player 1, Player 2, and so on.
+2. Pass the phone to the player on the card. They tap to flip it, read it, then tap to hide it. The next player’s card slides in.
+3. Everyone sees the same word except the imposters, who are told their role and get a hint.
+4. When every card has been seen, the game picks a random player to give the first clue.
+5. Talk it out, then choose **Reveal imposter** to see who it was. **Play again** deals a new word to the same players.
+
+The game runs in the browser with no account or room. Names, settings, and the round in progress are saved on the device. Words don’t repeat until the chosen categories run out. Add or edit words and hints in [words.ts](app/imposter/words.ts).
+
 ## Join a public room
 
 Choose **Public rooms**, enter a name, and pick a room. Each one shows its board size, round time, player count, and whether it’s waiting or how long its round has left. Pick a WordBuzz room mid-round to join when the round ends. Pick a WordBook room mid-match to watch until the next one starts.

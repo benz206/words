@@ -1,0 +1,74 @@
+.imposter-setup { width: min(94vw, 460px); max-height: calc(100% - 20px); display: flex; flex-direction: column; overflow: hidden }
+.imposter-setup > .btn { flex: none }
+.imposter-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-height: 0; margin: -8px; padding: 8px; overflow-y: auto; overscroll-behavior: contain }
+.imposter-setup h1 { font: 400 38px/1 var(--display); color: var(--accent) }
+.imposter-setup h1 + p { margin-top: 6px; color: #585568 }
+.panel.imposter-setup h2 { font: 900 16px/1.4 Nunito, sans-serif }
+.imposter-heading, .imposter-count { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.imposter-heading button { color: var(--accent); font-weight: 900; padding: 5px 0 5px 8px }
+.imposter-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px }
+.imposter-names li { position: relative }
+.panel .imposter-names input { margin: 0; padding: 9px 36px 9px 12px; font-size: 16px; background: var(--bg) }
+.imposter-names button { position: absolute; inset: 0 0 0 auto; width: 38px; display: grid; place-items: center }
+.imposter-names svg { width: 16px; height: 16px }
+.imposter-count > div, .imposter-categories { display: flex; flex-wrap: wrap; gap: 7px }
+.imposter-categories { margin-top: 6px }
+.imposter-count { flex-wrap: wrap }
+.imposter-count > div { flex-wrap: nowrap; gap: 5px }
+:is(.imposter-count, .imposter-categories) button {
+  min-width: 44px;
+  padding: 6px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 15px;
+  font-weight: 900;
+}
+.imposter-count button { min-width: 38px; padding-inline: 0 }
+:is(.imposter-count, .imposter-categories) [aria-pressed=true] { background: var(--selected) }
+
+.imposter-pass { display: grid; justify-items: center; gap: 20px; text-align: center; animation: imposter-deal .35s ease-out }
+.imposter-card { width: min(76vw, 50dvh, 340px); aspect-ratio: 5 / 7; perspective: 1100px; border-radius: 28px; -webkit-tap-highlight-color: transparent }
+.imposter-card:active:enabled { scale: none }
+.imposter-flip { display: block; position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .4s ease-in-out }
+.imposter-card[data-up=true] .imposter-flip { transform: rotateY(180deg) }
+.imposter-face {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: 1fr auto auto 1fr;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  border: 3px solid var(--rim);
+  border-radius: 28px;
+  box-shadow: 0 6px var(--rim);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.imposter-face.front { background: var(--base) }
+.imposter-face.back { background: var(--tile); transform: rotateY(180deg) }
+.imposter-face small { align-self: end; font-size: 18px }
+.imposter-face strong { max-width: 100%; font: 400 clamp(30px, 15cqi, 50px)/1.05 var(--display); overflow-wrap: anywhere; text-wrap: balance }
+.imposter-face.back strong { color: var(--accent) }
+.imposter-face > span:last-child { grid-row: 4; align-self: end; font-size: 15px }
+.imposter-clue { font-size: 19px; font-weight: 900 }
+
+.imposter-talk { width: min(90vw, 400px); text-align: center; animation: imposter-deal .35s ease-out }
+.imposter-talk h1 { font: 400 clamp(34px, 11vw, 48px)/1.1 var(--display); color: var(--accent); overflow-wrap: anywhere; text-wrap: balance }
+.imposter-talk dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.imposter-talk dl div { padding: 10px 6px; border-radius: 12px; background: var(--base) }
+.imposter-talk dt { font-size: 14px }
+.imposter-talk dd { font-size: 19px; font-weight: 900 }
+
+@keyframes imposter-deal { from { transform: translateX(40px); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+  .imposter-pass, .imposter-talk { animation: none }
+  .imposter-flip { transition: none }
+}
+@media (max-height: 540px) {
+  .imposter-pass { gap: 8px }
+  .imposter-card { width: min(70vw, 420px); aspect-ratio: auto; height: 58dvh }
+  .imposter-face { padding: 10px; gap: 4px }
+}
