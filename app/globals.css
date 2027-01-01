@@ -135,9 +135,29 @@ main > header { padding: 0 3.8vw }
   letter-spacing: -.045em;
   margin-left: -.18cqi;
 }
-.intro h1 button { color: var(--accent); transform-origin: 50% 80% }
-@media (hover:hover) { .intro h1 button:hover { transform: translateY(-3%) rotate(-2deg); text-shadow: 0 .05em var(--ink) } }
-.intro h1 button:active { transform: translateY(3%) }
+.intro h1 span { color: var(--accent) }
+/* Same line height as the shorter titles, so switching games never moves the selector. */
+.intro h1[data-long=true] { font-size: 7.4cqi; line-height: 10.4cqi; white-space: nowrap }
+.games {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 2.4cqi;
+  padding: 3px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+}
+.games button {
+  flex: 1 1 auto;
+  padding-block: .5em;
+  border-radius: 999px;
+  font-size: clamp(12px, 1.5cqi, 16px);
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.games button:active:enabled { scale: none }
+.games [aria-pressed=true] { background: var(--selected); box-shadow: 0 0 0 1.5px var(--ink) }
 .intro p { font-size: 2.07cqi; margin-top: 1.5cqi; line-height: 1.45; max-width: 40cqi; font-weight: 700; color: #585568 }
 .intro strong { font-weight: 950; color: var(--ink) }
 .actions {
@@ -145,6 +165,8 @@ main > header { padding: 0 3.8vw }
   grid-template-columns: 1fr 1fr;
   gap: 1.7cqi 1.4cqi;
   align-self: start;
+  align-content: start;
+  min-height: 21.7cqi;
 }
 .actions .btn {
   min-height: 6.1cqi;
@@ -155,7 +177,8 @@ main > header { padding: 0 3.8vw }
   box-shadow: 0 .4cqi var(--ink);
 }
 .actions svg { width: 1.15em; height: 1.15em }
-.actions .battle { grid-column: 1 / -1; background: #ffd34e }
+.actions .wide { grid-column: 1 / -1 }
+.actions .battle { background: #ffd34e }
 .preview { grid-area: 1 / 2 / 3; position: relative; transform: rotate(5deg); pointer-events: none }
 .cursor, .burst { position: absolute; z-index: 3 }
 .burst { width: 14%; right: -11%; top: -12%; transform: rotate(-7deg) }
@@ -406,21 +429,25 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .icon-btn { width: 38px }
   .utility { padding: 0 12px }
   .utility svg, .icon-btn svg { width: 18px; height: 18px }
-  .actions .btn { padding: 0 8px }
+  .actions .btn { padding: 0 8px; min-height: 5.2cqi }
 }
+@media (max-height: 580px) { .home { transform: translateY(-1vh) } }
 @media (max-aspect-ratio: 1/1) and (max-width: 900px), (max-aspect-ratio: 4/5) {
   .home {
     width: min(88vw, 47dvh, 480px);
     grid-template-columns: 100%;
     grid-template-rows: auto auto auto;
-    gap: 4.6dvh;
+    gap: 3.4dvh;
     transform: translateY(-1dvh);
   }
   .intro { padding: 0; text-align: center }
   .intro h1 { font-size: 19cqi }
+  .intro h1[data-long=true] { font-size: 16cqi; line-height: 19cqi }
+  .games { margin-bottom: 4cqi }
+  .games button { padding-block: .6em; font-size: clamp(12px, 3.9cqi, 16px) }
   .intro p { max-width: 100%; font-size: 4.65cqi }
-  .preview { grid-area: 2 / 1; width: min(83%, 35dvh); justify-self: center }
-  .actions { gap: 3.5cqi 3cqi }
+  .preview { grid-area: 2 / 1; width: min(76%, 31dvh); justify-self: center }
+  .actions { gap: 3.5cqi 3cqi; min-height: 49cqi }
   .actions .btn { min-height: 14cqi; font-size: 4.4cqi; gap: 1.8cqi; border-radius: 3.4cqi; box-shadow: 0 3px var(--ink) }
 }
 @media (max-width: 520px) {

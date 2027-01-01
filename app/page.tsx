@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
@@ -8,6 +9,7 @@ import { BattleOptions } from "./battle"
 import { boardSizes, botLevels, maxPlayers, botNames, readiness, roundDurations, ruleNames, rulesets, wordFiles, type BotLevel, type GameView, type Rules, type Session } from "./game"
 import { RoomSocket, type GameReply, type SocketTicket } from "./live"
 import { Book, BookRules } from "./book"
+import { ImposterPreview, ImposterRules } from "./imposter/preview"
 import { ReadyButton, Round } from "./round"
 import { AccountButton } from "./profile"
 import { PublicRooms } from "./rooms"
@@ -18,7 +20,9 @@ const skins = ["Lilac", "Citrus", "Lagoon", "Rose", "Graphite", "Forest"]
 type Panel = "How to play" | "Skins" | "Battle bots" | "Public rooms" | "Create room" | "Join room" | "Leave game?" | "Room paused"
 type Action = "solo" | "battle" | "create" | "join" | "submit" | "pass" | "draft" | "poll" | "start" | "rematch" | "end" | "leave" | "transfer" | "ready" | "settings" | "addBot" | "removeBot"
 type Settings = Pick<GameView, "size" | "duration"> & { isPublic?: boolean; rules?: Rules }
-type Mode = "buzz" | "book"
+const modes = ["buzz", "book", "imposter"] as const
+type Mode = typeof modes[number]
+const titles: Record<Mode, [string, string]> = { buzz: ["Word", "Buzz"], book: ["Word", "Book"], imposter: ["Imposter ", "Who"] }
 type Fields = { path?: number[]; turn?: number } | { game?: "book" } | { playerId: string } | { level: BotLevel; rules?: Rules } | { ready: boolean } | { code: string } | { isPublic: boolean; game?: "book" } | Settings
 type Transport = "http" | "restoring" | "live" | "reconnecting"
 
@@ -626,22 +630,28 @@ export default function Home() {
       </section>}
       {!game && !restoring && <section className="home">
         <div className="intro">
-          <h1 aria-label={wordBook ? "WordBook" : "WordBuzz"}>Word<button type="button"
-            aria-label={wordBook ? "Book, switch to WordBuzz" : "Buzz, switch to WordBook"}
-            title={wordBook ? "Switch to WordBuzz" : "Switch to WordBook"}
-            onClick={() => setMode(wordBook ? "buzz" : "book")}>{wordBook ? "Book" : "Buzz"}</button></h1>
-          {wordBook
-            ? <p>Spell the best word from the same letters as everyone else. <strong>Outscore them to hit them.</strong></p>
-            : <p>Find words in 90 seconds. Long ones can <strong>sting your rivals.</strong></p>}
+          <div className="games" role="group" aria-label="Choose a game">
+            {modes.map(option => <button key={option} type="button" aria-pressed={mode === option}
+              onClick={() => setMode(option)}>{titles[option].join("")}</button>)}
+          </div>
+          <h1 data-long={mode === "imposter"}>{titles[mode][0]}<span>{titles[mode][1]}</span></h1>
+          {mode === "buzz" && <p>Find words in 90 seconds. Long ones can <strong>sting your rivals.</strong></p>}
+          {wordBook && <p>Spell the best word from shared letters. <strong>Outscore your rivals to hit them.</strong></p>}
+          {mode === "imposter" && <p>Pass one phone around. Everyone knows the word <strong>except the imposter.</strong></p>}
         </div>
-        {wordBook ? <BookPreview/> : <Preview/>}
-        <div className="actions">
-          {!wordBook && <button className="btn battle" disabled={busy} onClick={() => open("Battle bots")}><Icon name="bee"/>Battle bots</button>}
+        {mode === "buzz" && <Preview/>}
+        {wordBook && <BookPreview/>}
+        {mode === "imposter" && <ImposterPreview/>}
+        {mode === "imposter" ? <div className="actions">
+          <Link className="btn primary wide" href="/imposter"><Icon name="play"/>Set up players</Link>
+          <button className="btn wide" onClick={() => open("How to play")}><Icon name="help"/>How to play</button>
+        </div> : <div className="actions">
+          {!wordBook && <button className="btn battle wide" disabled={busy} onClick={() => open("Battle bots")}><Icon name="bee"/>Battle bots</button>}
           <button className="btn primary" disabled={busy} onClick={() => act("solo", { game: chosen })}><Icon name="play"/>Play solo</button>
           <button className="btn" disabled={busy} onClick={() => open("Public rooms")}><Icon name="globe"/>Public rooms</button>
           <button className="btn" disabled={busy} onClick={() => openCreate(false)}><Icon name="group"/>Create room</button>
           <button className="btn" disabled={busy} onClick={() => open("Join room")}><Icon name="join"/>Join room</button>
-        </div>
+        </div>}
       </section>}
       {game && inLobby && <Lobby key={game.hostId} game={game} busy={busy}
         settings={options => act("settings", options)} ready={ready}
@@ -662,7 +672,8 @@ export default function Home() {
     </Dialog>}
     {panel && <Dialog title={panel} close={close}>
       {panel === "How to play" && wordBook && <BookRules/>}
-      {panel === "How to play" && !wordBook && <>
+      {panel === "How to play" && mode === "imposter" && <ImposterRules/>}
+      {panel === "How to play" && mode === "buzz" && <>
         <p>Drag across neighboring letters, including diagonals. Use each tile once. Green means you’ve found a new word. Lift to submit or keep tracing for more points.</p>
         <p>Share a link or code with up to eleven friends. The leader can start rounds, add bots or pass the crown. Each top scorer earns a trophy if at least two players finish and someone scores.</p>
         <p className="rules-help">In <strong>Claim</strong>, only the first player to find a word scores it. In <strong>Sting</strong>, words of five or more letters stick your top rival’s tiles in honey for five seconds.</p>
