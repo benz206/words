@@ -14,6 +14,7 @@ import { batchStats, command, directoryChanged, take } from "./rules"
 
 type Env = {
   APP_ORIGIN: string
+  ALIAS_ORIGIN?: string
   ROOM_SECRET: string
   ROOMS: DurableObjectNamespace<GameRoom>
   DIRECTORY: DurableObjectNamespace<Directory>
@@ -40,13 +41,14 @@ export default {
       if (!ticket || !await unseal(env.ROOM_SECRET, "wordbuzz-rooms", ticket)) return new Response(null, { status: 403 })
       return Response.json({ rooms: await env.DIRECTORY.getByName("public").list(url.searchParams.get("game")) })
     }
+    const origin = request.headers.get("Origin")
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
-        request.headers.get("Origin") !== env.APP_ORIGIN) return new Response(null, { status: 403 })
+        (origin !== env.APP_ORIGIN && origin !== env.ALIAS_ORIGIN)) return new Response(null, { status: 403 })
     const key = request.headers.get("CF-Connecting-IP") ?? "local"
     if (!(await env.CONNECTIONS.limit({ key })).success) return new Response(null, { status: 429 })
     const ticket = request.headers.get("Sec-WebSocket-Protocol")?.match(/^wordbuzz,\s*([\w.-]{1,2048})$/)?.[1]
     const entry = ticket && await unseal(env.ROOM_SECRET, "wordbuzz-room", ticket)
-    if (!entry || entry.origin !== env.APP_ORIGIN || typeof entry.code !== "string" || !/^[A-Z]{4}$/.test(entry.code)) {
+    if (!entry || entry.origin !== origin || typeof entry.code !== "string" || !/^[A-Z]{4}$/.test(entry.code)) {
       return new Response(null, { status: 403 })
     }
     if ((entry.action === "solo" || entry.action === "create" || entry.action === "battle") && !(await env.CREATES.limit({ key })).success) {

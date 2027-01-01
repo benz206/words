@@ -117,7 +117,7 @@ A second Durable Object, `Directory`, keeps the public room list. Each public ro
 
 For local WebSocket testing, use a fresh development key in both `.env` and `worker/.dev.vars`. Set `APP_ORIGIN=http://localhost:3000` in `worker/.dev.vars` and `ROOM_SOCKET=ws://127.0.0.1:8787` in `.env`. Run `bunx wrangler dev --config worker/wrangler.jsonc` alongside Next.js. Leaving both room variables unset uses the HTTP game server.
 
-Vercel deploys Next.js from `main`. Deploy Worker changes separately with `bunx wrangler deploy --config worker/wrangler.jsonc`. Deploy the Worker before merging a Next.js change that depends on it. Public rooms need this order because the list stays unavailable and new rooms stay private until the Worker’s `v2` migration creates `Directory`. The Worker needs only its app origin and room key. Keep Redis credentials on Next.js.
+Vercel deploys Next.js from `main`. Deploy Worker changes separately with `bunx wrangler deploy --config worker/wrangler.jsonc`. Deploy the Worker before merging a Next.js change that depends on it. Public rooms need this order because the list stays unavailable and new rooms stay private until the Worker’s `v2` migration creates `Directory`. The Worker needs only its room key and the app’s addresses: `APP_ORIGIN`, which also receives round stats, and an optional second address in `ALIAS_ORIGIN`. Keep Redis credentials on Next.js.
 
 Choose **Sign in** at the top right before playing. Open **Profile** to see lifetime points, words found, rounds finished, and multiplayer wins across devices. Guest games stay separate. Existing profiles keep their points and words. Rounds and wins start counting when the new counters are deployed.
 
