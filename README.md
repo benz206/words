@@ -44,7 +44,7 @@ Bots take seats like anyone else and can win room trophies. A win only counts to
 
 ## WordBook
 
-Press **Buzz** in the title to switch to WordBook, a turn-based battle on the same letters. Press **Book** to switch back.
+Choose **WordBook** at the top of the home page for a turn-based battle on the same letters.
 
 Pick tiles from anywhere on a 4×4 board, in any order, to spell a word. Nobody is on the clock until the first player attacks. Everyone else then has five seconds. If time runs out while your letters spell a word, you attack with it. Words stay hidden until the turn ends.
 
@@ -62,7 +62,7 @@ Solo games have no health or clock. Try to raise your average per turn. WordBook
 
 ## Imposter Who
 
-Choose **Imposter Who** on the home page, or open [/imposter](https://playwordbuzz.vercel.app/imposter), for a party game on one shared phone.
+Choose **Imposter Who** at the top of the home page, or open [/imposter](https://playwordbuzz.vercel.app/imposter), for a party game on one shared phone.
 
 1. Add 3 to 12 players, pick word categories, and choose how many imposters to hide. Blank names become Player 1, Player 2, and so on.
 2. Pass the phone to the player on the card. They tap to flip it, read it, then tap to hide it. The next player’s card slides in.

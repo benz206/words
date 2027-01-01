@@ -1,0 +1,18 @@
+.imposter-preview { aspect-ratio: 1; container-type: inline-size }
+.imposter-preview > div {
+  position: absolute;
+  width: 54%;
+  aspect-ratio: 5 / 7;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.5cqi;
+  border: max(2px, .9cqi) solid var(--rim);
+  border-radius: 7cqi;
+  background: var(--tile);
+  box-shadow: 0 2cqi var(--rim);
+}
+.imposter-preview > div:first-child { left: 1%; top: 2%; background: var(--base); transform: rotate(-11deg) }
+.imposter-preview > div:last-child { right: 1%; bottom: 2%; background: var(--selected); transform: rotate(4deg) }
+.imposter-preview small { font-size: 4.6cqi }
+.imposter-preview b { font: 400 11.5cqi/1.1 var(--display) }
