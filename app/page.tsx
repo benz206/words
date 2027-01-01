@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { useGameAudio } from "./audio"
 import { Preview, type Verdict } from "./board"
@@ -641,6 +642,7 @@ export default function Home() {
           <button className="btn" disabled={busy} onClick={() => open("Public rooms")}><Icon name="globe"/>Public rooms</button>
           <button className="btn" disabled={busy} onClick={() => openCreate(false)}><Icon name="group"/>Create room</button>
           <button className="btn" disabled={busy} onClick={() => open("Join room")}><Icon name="join"/>Join room</button>
+          <Link className="btn imposter" href="/imposter"><Icon name="person"/>Imposter Who</Link>
         </div>
       </section>}
       {game && inLobby && <Lobby key={game.hostId} game={game} busy={busy}

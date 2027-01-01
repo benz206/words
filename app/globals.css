@@ -156,6 +156,7 @@ main > header { padding: 0 3.8vw }
 }
 .actions svg { width: 1.15em; height: 1.15em }
 .actions .battle { grid-column: 1 / -1; background: #ffd34e }
+.actions .imposter { grid-column: 1 / -1; background: var(--base) }
 .preview { grid-area: 1 / 2 / 3; position: relative; transform: rotate(5deg); pointer-events: none }
 .cursor, .burst { position: absolute; z-index: 3 }
 .burst { width: 14%; right: -11%; top: -12%; transform: rotate(-7deg) }
@@ -406,20 +407,20 @@ header .manual-link { width: clamp(48px, 15vw, 160px); padding: 4px; background:
   .icon-btn { width: 38px }
   .utility { padding: 0 12px }
   .utility svg, .icon-btn svg { width: 18px; height: 18px }
-  .actions .btn { padding: 0 8px }
+  .actions .btn { padding: 0 8px; min-height: 5.2cqi }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 900px), (max-aspect-ratio: 4/5) {
   .home {
     width: min(88vw, 47dvh, 480px);
     grid-template-columns: 100%;
     grid-template-rows: auto auto auto;
-    gap: 4.6dvh;
+    gap: 3.4dvh;
     transform: translateY(-1dvh);
   }
   .intro { padding: 0; text-align: center }
   .intro h1 { font-size: 19cqi }
   .intro p { max-width: 100%; font-size: 4.65cqi }
-  .preview { grid-area: 2 / 1; width: min(83%, 35dvh); justify-self: center }
+  .preview { grid-area: 2 / 1; width: min(76%, 31dvh); justify-self: center }
   .actions { gap: 3.5cqi 3cqi }
   .actions .btn { min-height: 14cqi; font-size: 4.4cqi; gap: 1.8cqi; border-radius: 3.4cqi; box-shadow: 0 3px var(--ink) }
 }
